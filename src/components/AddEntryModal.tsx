@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef } from "react";
 import { createWorker } from "tesseract.js";
 import { useApp } from "@/context/AppContext";
+import { useDashboardTheme } from "@/hooks/useDashboardTheme";
 import {
   X,
   Fuel,
@@ -124,6 +125,7 @@ function sanitizePositiveNumber(raw: string): string {
 
 export default function AddEntryModal({ isOpen, onClose }: Props) {
   const { activeVehicle, logs, addLog } = useApp();
+  const { enhancedTheme } = useDashboardTheme();
   const [entryType, setEntryType] = useState<
     "fuel" | "expense" | "service" | "wash"
   >("fuel");
@@ -132,6 +134,7 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
   );
   const [amount, setAmount] = useState("");
   const [fuelLiters, setFuelLiters] = useState("");
+  const [isFullTank, setIsFullTank] = useState(true);
   const [odoReading, setOdoReading] = useState("");
   const [category, setCategory] = useState("Accessories");
   const [notes, setNotes] = useState("");
@@ -141,26 +144,22 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
 
-  const latestOdo = activeVehicle
-    ? Math.max(
-        Number(activeVehicle.initial_odo || 0),
-        ...logs
-          .filter((l) => l.vehicle_id === activeVehicle.id)
-          .map((l) => Number(l.odo_reading || 0)),
-      )
-    : 0;
-
-  useEffect(() => {
-    if (isOpen && activeVehicle && latestOdo > 0 && !odoReading) {
-      setOdoReading(String(latestOdo));
-    }
-  }, [isOpen, activeVehicle, latestOdo]);
-
   if (!isOpen || !activeVehicle) return null;
+
+  const latestOdo = Math.max(
+    Number(activeVehicle.initial_odo || 0),
+    ...logs
+      .filter((l) => l.vehicle_id === activeVehicle.id)
+      .map((l) => Number(l.odo_reading || 0)),
+  );
 
   const numericOdo = odoReading ? Number(odoReading) : null;
   const isOdoLowerThanLast =
     numericOdo !== null && latestOdo > 0 && numericOdo < latestOdo;
+
+  const lastOdoHintClass = enhancedTheme
+    ? "text-[#025cbc] dark:text-[#60a5fa]"
+    : "text-[var(--text-muted)]";
 
   const handleReceiptScan = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -234,6 +233,7 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
           ? Math.max(0, Number(fuelLiters))
           : null,
       odo_reading: odoReading ? Math.max(0, Number(odoReading)) : null,
+      is_full_tank: entryType === "fuel" ? isFullTank : undefined,
       category:
         entryType === "fuel"
           ? "Fuel"
@@ -247,6 +247,7 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
 
     setAmount("");
     setFuelLiters("");
+    setIsFullTank(true);
     setOdoReading("");
     setNotes("");
     setScanStatus(null);
@@ -394,52 +395,84 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
           </div>
 
           {entryType === "fuel" && (
-            <div className="grid grid-cols-2 gap-3">
-              <div className="min-w-0">
-                <label className="block text-xs font-bold">
-                  Fuel Volume (L)
-                </label>
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  min="0"
-                  step="0.01"
-                  required
-                  placeholder="Volume in L"
-                  value={fuelLiters}
-                  onWheel={(e) => e.currentTarget.blur()}
-                  onChange={(e) =>
-                    setFuelLiters(sanitizePositiveNumber(e.target.value))
-                  }
-                  className={inputClass}
-                />
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="min-w-0">
+                  <label className="block text-xs font-bold">
+                    Fuel Volume (L)
+                  </label>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="0.01"
+                    required
+                    placeholder="Volume in L"
+                    value={fuelLiters}
+                    onWheel={(e) => e.currentTarget.blur()}
+                    onChange={(e) =>
+                      setFuelLiters(sanitizePositiveNumber(e.target.value))
+                    }
+                    className={inputClass}
+                  />
+                </div>
+                <div className="min-w-0">
+                  <label className="block text-xs font-bold truncate">
+                    Odometer (km)
+                    {latestOdo > 0 && (
+                      <span className={lastOdoHintClass}>
+                        {" "}
+                        • Last: {latestOdo.toLocaleString()}
+                      </span>
+                    )}
+                  </label>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min="0"
+                    required
+                    placeholder="Odometer km"
+                    value={odoReading}
+                    onWheel={(e) => e.currentTarget.blur()}
+                    onChange={(e) =>
+                      setOdoReading(sanitizePositiveNumber(e.target.value))
+                    }
+                    className={`${inputClass} ${
+                      isOdoLowerThanLast
+                        ? "!border-amber-500 ring-2 ring-amber-500/25"
+                        : ""
+                    }`}
+                  />
+                </div>
               </div>
-              <div className="min-w-0">
-                <label className="block text-xs font-bold truncate">
-                  Odometer (km)
-                  {latestOdo > 0
-                    ? ` • Last: ${latestOdo.toLocaleString()}`
-                    : ""}
-                </label>
-                <input
-                  type="number"
-                  inputMode="numeric"
-                  min="0"
-                  required
-                  placeholder="Odometer km"
-                  value={odoReading}
-                  onWheel={(e) => e.currentTarget.blur()}
-                  onChange={(e) =>
-                    setOdoReading(sanitizePositiveNumber(e.target.value))
-                  }
-                  className={`${inputClass} ${
-                    isOdoLowerThanLast
-                      ? "!border-amber-500 ring-2 ring-amber-500/25"
-                      : ""
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isFullTank}
+                onClick={() => setIsFullTank((prev) => !prev)}
+                className="funky-btn w-full flex items-center justify-between px-4 py-2.5 rounded-2xl bg-[var(--accent-secondary)] cursor-pointer text-xs font-extrabold"
+              >
+                <span>
+                  {isFullTank
+                    ? "Full Tank (Calculates km/l)"
+                    : "Partial Fill (Accumulates to next full tank)"}
+                </span>
+                <span
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${
+                    isFullTank
+                      ? "bg-emerald-600 border-white/40"
+                      : "bg-slate-400/40 dark:bg-slate-700 border-white/20"
                   }`}
-                />
-              </div>
-            </div>
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                      isFullTank ? "translate-x-6" : "translate-x-1"
+                    }`}
+                  />
+                </span>
+              </button>
+            </>
           )}
 
           {entryType !== "fuel" && (
@@ -497,9 +530,12 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
               >
                 <label className="block text-xs font-bold truncate">
                   Odometer (optional)
-                  {latestOdo > 0
-                    ? ` • Last: ${latestOdo.toLocaleString()}`
-                    : ""}
+                  {latestOdo > 0 && (
+                    <span className={lastOdoHintClass}>
+                      {" "}
+                      • Last: {latestOdo.toLocaleString()}
+                    </span>
+                  )}
                 </label>
                 <input
                   type="number"

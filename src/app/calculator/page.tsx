@@ -10,6 +10,7 @@ import React, {
 import { useApp } from "@/context/AppContext";
 import { useDashboardTheme } from "@/hooks/useDashboardTheme";
 import { supabase } from "@/lib/supabase";
+import Link from "next/link";
 import {
   Navigation,
   ExternalLink,
@@ -26,6 +27,11 @@ import {
   Coins,
   Crosshair,
   Trash2,
+  ClipboardCheck,
+  Check,
+  ChevronDown,
+  ShieldCheck,
+  AlertTriangle,
 } from "lucide-react";
 
 interface PlaceSuggestion {
@@ -64,14 +70,116 @@ interface TollPlazaRecord {
   source: "community" | "nhai";
 }
 
+interface ChecklistItem {
+  id: string;
+  label: string;
+  checked: boolean;
+  custom?: boolean;
+}
+
+interface VehicleChecklistState {
+  items: ChecklistItem[];
+}
+
 const OSM_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const RECENT_ROUTES_STORAGE_KEY = "atlas_recent_routes_v1";
 const NHAI_PLAZAS_CACHE_KEY = "atlas_nhai_toll_plazas_v1";
+const CHECKLIST_STORAGE_KEY = "atlas_pretrip_checklist_v1";
 const NHAI_PLAZAS_URL =
   "https://raw.githubusercontent.com/ForceGT/india-toll-plazas/main/data/latest.json";
 
 const TOLL_MATCH_RADIUS_KM = 1.5;
 const SAME_PLAZA_RADIUS_KM = 0.55;
+
+function getDefaultChecklist(isTwoWheeler: boolean): ChecklistItem[] {
+  if (isTwoWheeler) {
+    return [
+      {
+        id: "psi-chain",
+        label: "Tyre PSI & chain lube checked",
+        checked: false,
+      },
+      {
+        id: "helmet",
+        label: "Helmet, visor & riding gear ready",
+        checked: false,
+      },
+      {
+        id: "fluids",
+        label: "Engine oil & brake feel checked",
+        checked: false,
+      },
+      {
+        id: "essentials",
+        label: "Water, power bank & rain layer",
+        checked: false,
+      },
+    ];
+  }
+  return [
+    {
+      id: "psi-spare",
+      label: "Tyre PSI & spare wheel checked",
+      checked: false,
+    },
+    { id: "fastag", label: "FASTag balance topped up", checked: false },
+    {
+      id: "fluids",
+      label: "Coolant, engine oil & wiper fluid",
+      checked: false,
+    },
+    {
+      id: "essentials",
+      label: "Water, charger, torch & first-aid",
+      checked: false,
+    },
+  ];
+}
+
+function getDocReadiness(
+  insuranceExpiry?: string,
+  pucExpiry?: string,
+): {
+  status: "ok" | "warning" | "missing";
+  summary: string;
+} {
+  if (!insuranceExpiry && !pucExpiry) {
+    return {
+      status: "missing",
+      summary: "Insurance & PUC dates not set in Garage",
+    };
+  }
+
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+  const checkDate = (raw?: string, label?: string) => {
+    if (!raw) return `${label} missing`;
+    const dt = new Date(`${raw}T00:00:00`);
+    if (Number.isNaN(dt.getTime())) return `${label} invalid`;
+    const days = Math.ceil((dt.getTime() - today.getTime()) / 86400000);
+    if (days < 0) return `${label} expired`;
+    if (days <= 15) return `${label} expires in ${days}d`;
+    return null;
+  };
+
+  const issues = [
+    checkDate(insuranceExpiry, "Insurance"),
+    checkDate(pucExpiry, "PUC"),
+  ].filter(Boolean);
+
+  if (issues.length > 0) {
+    return {
+      status: "warning",
+      summary: issues.join(" • "),
+    };
+  }
+
+  return {
+    status: "ok",
+    summary: "Insurance & PUC valid",
+  };
+}
 
 function buildLocationId(lat: number, lon: number): string {
   const latGrid = Math.round(lat * 200);
@@ -367,6 +475,7 @@ export default function TripCalculatorPage() {
   const { enhancedTheme } = useDashboardTheme();
 
   const isFourWheeler = activeVehicle?.wheeler_type !== "2-Wheeler";
+  const isTwoWheeler = activeVehicle?.wheeler_type === "2-Wheeler";
 
   const [origin, setOrigin] = useState("");
   const [originCoords, setOriginCoords] = useState<Coords | null>(null);
@@ -387,6 +496,12 @@ export default function TripCalculatorPage() {
   const [isEditingFuelPrice, setIsEditingFuelPrice] = useState(false);
   const [roundTrip, setRoundTrip] = useState(false);
   const [recentRoutes, setRecentRoutes] = useState<SavedRouteItem[]>([]);
+
+  const [checklistOpen, setChecklistOpen] = useState(false);
+  const [checklistItems, setChecklistItems] = useState<ChecklistItem[]>(() =>
+    getDefaultChecklist(false),
+  );
+  const [newCheckLabel, setNewCheckLabel] = useState("");
 
   const [communityTolls, setCommunityTolls] = useState<TollPlazaRecord[]>([]);
   const [nhaiTolls, setNhaiTolls] = useState<TollPlazaRecord[]>([]);
@@ -424,6 +539,78 @@ export default function TripCalculatorPage() {
     origY: number;
     moved: boolean;
   } | null>(null);
+
+  const checklistStorageKeyId = activeVehicle?.id || "default-vehicle";
+
+  useEffect(() => {
+    try {
+      const rawMap = JSON.parse(
+        localStorage.getItem(CHECKLIST_STORAGE_KEY) || "{}",
+      ) as Record<string, VehicleChecklistState>;
+      const saved = rawMap[checklistStorageKeyId];
+      if (saved && Array.isArray(saved.items) && saved.items.length > 0) {
+        setChecklistItems(saved.items);
+      } else {
+        setChecklistItems(getDefaultChecklist(isTwoWheeler));
+      }
+    } catch {
+      setChecklistItems(getDefaultChecklist(isTwoWheeler));
+    }
+  }, [checklistStorageKeyId, isTwoWheeler]);
+
+  const persistChecklist = useCallback(
+    (nextItems: ChecklistItem[]) => {
+      setChecklistItems(nextItems);
+      try {
+        const rawMap = JSON.parse(
+          localStorage.getItem(CHECKLIST_STORAGE_KEY) || "{}",
+        ) as Record<string, VehicleChecklistState>;
+        rawMap[checklistStorageKeyId] = { items: nextItems };
+        localStorage.setItem(CHECKLIST_STORAGE_KEY, JSON.stringify(rawMap));
+      } catch {
+        // Ignore storage errors
+      }
+    },
+    [checklistStorageKeyId],
+  );
+
+  const handleToggleChecklistItem = (id: string) => {
+    persistChecklist(
+      checklistItems.map((item) =>
+        item.id === id ? { ...item, checked: !item.checked } : item,
+      ),
+    );
+  };
+
+  const handleAddChecklistItem = (e: React.FormEvent) => {
+    e.preventDefault();
+    const label = newCheckLabel.trim();
+    if (!label) return;
+    persistChecklist([
+      ...checklistItems,
+      { id: `chk-${Date.now()}`, label, checked: false, custom: true },
+    ]);
+    setNewCheckLabel("");
+  };
+
+  const handleRemoveChecklistItem = (id: string) => {
+    persistChecklist(checklistItems.filter((item) => item.id !== id));
+  };
+
+  const handleResetChecklist = () => {
+    persistChecklist(
+      checklistItems.map((item) => ({ ...item, checked: false })),
+    );
+  };
+
+  const docReadiness = useMemo(
+    () =>
+      getDocReadiness(
+        activeVehicle?.insurance_expiry,
+        activeVehicle?.puc_expiry,
+      ),
+    [activeVehicle?.insurance_expiry, activeVehicle?.puc_expiry],
+  );
 
   const fetchSharedTolls = useCallback(async () => {
     if (!supabase) return;
@@ -1459,6 +1646,11 @@ export default function TripCalculatorPage() {
     }
   };
 
+  const totalChecklistCount = checklistItems.length + 1;
+  const completedChecklistCount =
+    checklistItems.filter((i) => i.checked).length +
+    (docReadiness.status === "ok" ? 1 : 0);
+
   return (
     <div className="max-w-2xl mx-auto space-y-5">
       <div>
@@ -1470,7 +1662,7 @@ export default function TripCalculatorPage() {
         </p>
       </div>
 
-      {/* Map & Road Distance Trace on Top */}
+      {/* 1. MAP */}
       <div className="funky-card p-5 space-y-3">
         <div className="flex items-center justify-between gap-2 text-xs font-extrabold">
           <span className="flex items-center gap-1.5">
@@ -1682,7 +1874,7 @@ export default function TripCalculatorPage() {
         </div>
       </div>
 
-      {/* Summary Metrics Below Map */}
+      {/* 2. TILES (Summary Metrics + Route Tolls) */}
       <div className="grid grid-cols-3 gap-3">
         <div
           style={
@@ -1755,7 +1947,6 @@ export default function TripCalculatorPage() {
         </div>
       </div>
 
-      {/* 4-Wheeler Only Toll Detection & Trip-Only Avoidance */}
       {isFourWheeler && totalDistance > 0 && (
         <div className="funky-card p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
@@ -1865,7 +2056,7 @@ export default function TripCalculatorPage() {
         </div>
       )}
 
-      {/* Calculator Form Below */}
+      {/* 3. CALCULATOR FORM */}
       <form onSubmit={calculateRoute} className="funky-card p-6 space-y-4">
         {recentRoutes.length > 0 && (
           <div className="space-y-1.5">
@@ -2166,6 +2357,156 @@ export default function TripCalculatorPage() {
           )}
         </div>
       </form>
+
+      {/* 4. CHECKLIST (At the Bottom) */}
+      <div className="funky-card p-4 sm:p-5 space-y-3">
+        <button
+          type="button"
+          onClick={() => setChecklistOpen((prev) => !prev)}
+          aria-expanded={checklistOpen}
+          className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <ClipboardCheck className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <span className="font-black text-sm truncate">
+              Pre-Trip Readiness
+              {activeVehicle ? ` • ${activeVehicle.name}` : ""}
+            </span>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-black border tabular-nums shrink-0 ${
+                completedChecklistCount === totalChecklistCount
+                  ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40"
+                  : "bg-[var(--accent-secondary)] text-[var(--text-muted)] border-[var(--border-color)]"
+              }`}
+            >
+              {completedChecklistCount}/{totalChecklistCount} Ready
+            </span>
+          </div>
+
+          <div className="w-7 h-7 rounded-full bg-[var(--accent-secondary)] border border-[var(--border-color)] flex items-center justify-center shrink-0">
+            <ChevronDown
+              className={`w-4 h-4 transition-transform duration-200 ${
+                checklistOpen ? "rotate-180" : ""
+              }`}
+            />
+          </div>
+        </button>
+
+        {checklistOpen && (
+          <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2.5">
+            <div
+              className={`px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-2 text-xs ${
+                docReadiness.status === "ok"
+                  ? "bg-emerald-500/10 border-emerald-500/35"
+                  : "bg-amber-500/12 border-amber-500/45"
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                {docReadiness.status === "ok" ? (
+                  <ShieldCheck className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" />
+                )}
+                <div className="min-w-0">
+                  <div className="font-extrabold">Documents &amp; PUC</div>
+                  <div className="text-[10px] text-[var(--text-muted)] truncate">
+                    {docReadiness.summary}
+                  </div>
+                </div>
+              </div>
+              <Link
+                href="/garage"
+                className="text-[10px] font-extrabold text-[#025cbc] dark:text-[#3898ec] shrink-0"
+              >
+                {docReadiness.status === "ok" ? "Verified" : "Update →"}
+              </Link>
+            </div>
+
+            <div className="space-y-1.5">
+              {checklistItems.map((item) => (
+                <div
+                  key={item.id}
+                  onClick={() => handleToggleChecklistItem(item.id)}
+                  className={`px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-2.5 cursor-pointer transition-all ${
+                    item.checked
+                      ? "bg-emerald-500/10 border-emerald-500/35 opacity-80"
+                      : "bg-[var(--accent-secondary)]/75 border-[var(--border-color)] hover:brightness-105"
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <span
+                      className={`w-5 h-5 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
+                        item.checked
+                          ? "bg-emerald-600 border-emerald-500 text-white"
+                          : "bg-[var(--bg-input)] border-[var(--border-color)]"
+                      }`}
+                    >
+                      {item.checked && <Check className="w-3.5 h-3.5" />}
+                    </span>
+                    <span
+                      className={`text-xs font-extrabold truncate ${
+                        item.checked
+                          ? "line-through text-[var(--text-muted)]"
+                          : ""
+                      }`}
+                    >
+                      {item.label}
+                    </span>
+                  </div>
+
+                  {item.custom && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRemoveChecklistItem(item.id);
+                      }}
+                      aria-label={`Remove ${item.label}`}
+                      className="p-1 rounded-full text-[var(--text-muted)] hover:text-red-500 cursor-pointer shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <form
+                onSubmit={handleAddChecklistItem}
+                className="flex-1 flex items-center gap-2"
+              >
+                <input
+                  type="text"
+                  value={newCheckLabel}
+                  onChange={(e) => setNewCheckLabel(e.target.value)}
+                  placeholder="Add custom check (e.g., Sunglasses, snacks)"
+                  className="flex-1 h-9 px-3 rounded-full border border-[var(--border-color)] bg-[var(--bg-input)] text-xs font-medium focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="funky-btn h-9 px-3 rounded-full bg-[var(--accent-secondary)] text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add</span>
+                </button>
+              </form>
+
+              {checklistItems.some((i) => i.checked) && (
+                <button
+                  type="button"
+                  onClick={handleResetChecklist}
+                  title="Reset checklist for next trip"
+                  className="funky-btn h-9 px-3 rounded-full bg-[var(--accent-secondary)] text-[11px] font-extrabold text-[var(--text-muted)] hover:text-[var(--text-main)] inline-flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Reset</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
 
       {/* Add / Update Toll Plaza Modal (4-Wheeler Only) */}
       {isTollModalOpen && isFourWheeler && (

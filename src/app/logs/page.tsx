@@ -151,7 +151,7 @@ function LogsContent() {
   const [editAmount, setEditAmount] = useState("");
   const [editLiters, setEditLiters] = useState("");
   const [editOdo, setEditOdo] = useState("");
-  const [editMileage, setEditMileage] = useState("");
+  const [editIsFullTank, setEditIsFullTank] = useState(true);
   const [editNotes, setEditNotes] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
 
@@ -222,6 +222,12 @@ function LogsContent() {
     }));
   };
 
+  const handleToggleFullTank = async (e: React.MouseEvent, entry: LogEntry) => {
+    e.stopPropagation();
+    const nextFull = entry.is_full_tank === false;
+    await updateLog(entry.id, { is_full_tank: nextFull });
+  };
+
   const vehicleLogs = activeVehicle
     ? logs.filter((l) => l.vehicle_id === activeVehicle.id)
     : logs;
@@ -241,9 +247,7 @@ function LogsContent() {
     setEditAmount(entry.amount ? String(entry.amount) : "");
     setEditLiters(entry.fuel_liters ? String(entry.fuel_liters) : "");
     setEditOdo(entry.odo_reading ? String(entry.odo_reading) : "");
-    setEditMileage(
-      entry.calculated_mileage ? String(entry.calculated_mileage) : "",
-    );
+    setEditIsFullTank(entry.is_full_tank !== false);
     setEditNotes(entry.notes || "");
   };
 
@@ -260,10 +264,7 @@ function LogsContent() {
           ? Math.max(0, Number(editLiters))
           : null,
       odo_reading: editOdo ? Math.max(0, Number(editOdo)) : null,
-      calculated_mileage:
-        editingEntry.type === "fuel" && editMileage
-          ? Math.max(0, Number(editMileage))
-          : null,
+      is_full_tank: editingEntry.type === "fuel" ? editIsFullTank : undefined,
       notes: editNotes.trim(),
     });
 
@@ -295,10 +296,8 @@ function LogsContent() {
       return Number(a.odo_reading || 0) - Number(b.odo_reading || 0);
     });
 
-  // Last 6 fillups for the combo graph
   const comboPoints = allFuelFillups.slice(-6);
 
-  // Last 12 months data for the hidden 1Y popup
   const nowDate = new Date();
   const yearMonths = Array.from({ length: 12 }).map((_, idx) => {
     const d = new Date(
@@ -440,7 +439,6 @@ function LogsContent() {
       };
     });
 
-  // Multi-line Expense Split across the last 6 months (₹ spend per category line)
   const splitMonths = Array.from({ length: 6 }).map((_, idx) => {
     const d = new Date(
       nowDate.getFullYear(),
@@ -514,11 +512,11 @@ function LogsContent() {
         (l) => `
         <tr>
           <td>${formatLogDateTime(l)}</td>
-          <td><strong>${l.category}</strong></td>
+          <td><strong>${l.category}</strong>${l.type === "fuel" ? ` (${l.is_full_tank === false ? "Partial" : "Full Tank"})` : ""}</td>
           <td>${(l.notes || l.category).replace(/</g, "&lt;")}</td>
           <td style="text-align:right;">${l.odo_reading ? l.odo_reading.toLocaleString() + " km" : "—"}</td>
           <td style="text-align:right;">${l.fuel_liters ? l.fuel_liters + " L" : "—"}</td>
-          <td style="text-align:right;">${l.calculated_mileage ? l.calculated_mileage + " km/l" : "—"}</td>
+          <td style="text-align:right;">${l.type === "fuel" ? (l.is_full_tank === false ? "Partial" : l.calculated_mileage ? l.calculated_mileage + " km/l" : "—") : "—"}</td>
           <td style="text-align:right;font-weight:700;">${l.amount > 0 ? "₹" + l.amount.toLocaleString() : "Logged"}</td>
         </tr>
       `,
@@ -913,7 +911,6 @@ function LogsContent() {
                   </svg>
                 </div>
 
-                {/* Large, Mobile-Friendly Category Filter Pills */}
                 <div className="grid grid-cols-2 gap-2">
                   {activeCategoryBuckets.map((bucket, idx) => {
                     const isSelected =
@@ -1074,6 +1071,8 @@ function LogsContent() {
                       ? catStyle.cardTint
                       : catStyle.classicCardTint;
                     const isRowOpen = !!expandedLogIds[entry.id];
+                    const isPartialFuel =
+                      entry.type === "fuel" && entry.is_full_tank === false;
                     const ratePerLiter =
                       entry.type === "fuel" &&
                       entry.fuel_liters &&
@@ -1125,14 +1124,19 @@ function LogsContent() {
                                   ? `₹${entry.amount.toLocaleString()}`
                                   : "Logged"}
                               </div>
-                              {entry.type === "fuel" &&
-                              entry.calculated_mileage ? (
-                                <div
-                                  style={{ color: badgeTextColor }}
-                                  className="text-[10px] font-black tabular-nums"
-                                >
-                                  {entry.calculated_mileage} km/l
-                                </div>
+                              {entry.type === "fuel" ? (
+                                entry.calculated_mileage ? (
+                                  <div
+                                    style={{ color: badgeTextColor }}
+                                    className="text-[10px] font-black tabular-nums"
+                                  >
+                                    {entry.calculated_mileage} km/l
+                                  </div>
+                                ) : isPartialFuel ? (
+                                  <div className="text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                                    Partial fill
+                                  </div>
+                                ) : null
                               ) : null}
                             </div>
 
@@ -1154,6 +1158,12 @@ function LogsContent() {
                                     {entry.fuel_liters} L
                                   </strong>
                                   {ratePerLiter ? ` @ ₹${ratePerLiter}/L` : ""}
+                                  {" • "}
+                                  <span>
+                                    {isPartialFuel
+                                      ? "Partial (accumulates into next full tank)"
+                                      : "Full Tank"}
+                                  </span>
                                 </div>
                               ) : null}
                               {entry.notes && (
@@ -1166,7 +1176,24 @@ function LogsContent() {
                               )}
                             </div>
 
-                            <div className="flex items-center gap-2 ml-auto">
+                            <div className="flex items-center gap-2 ml-auto flex-wrap">
+                              {entry.type === "fuel" && (
+                                <button
+                                  type="button"
+                                  onClick={(e) =>
+                                    handleToggleFullTank(e, entry)
+                                  }
+                                  className={`funky-btn px-3 py-1.5 rounded-full text-[11px] font-extrabold cursor-pointer ${
+                                    isPartialFuel
+                                      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40"
+                                      : "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/40"
+                                  }`}
+                                >
+                                  {isPartialFuel
+                                    ? "Mark Full Tank"
+                                    : "Mark Partial"}
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={(e) => openEditModal(e, entry)}
@@ -1224,7 +1251,7 @@ function LogsContent() {
         </div>
       </div>
 
-      {/* Hidden 12-Month / Year Graph Modal (triggered by tapping the Mileage & Fuel Combo graph) */}
+      {/* Hidden 12-Month / Year Graph Modal */}
       {isYearGraphOpen && (
         <div
           onClick={() => setIsYearGraphOpen(false)}
@@ -1401,7 +1428,7 @@ function LogsContent() {
                   Edit {editingEntry.category} Entry
                 </h2>
                 <p className="text-xs text-[var(--text-muted)]">
-                  Update odometer or mileage to recalculate graphs
+                  Update odometer or tank fill type to recalculate mileage
                 </p>
               </div>
               <button
@@ -1442,50 +1469,68 @@ function LogsContent() {
               </div>
 
               {editingEntry.type === "fuel" && (
-                <div className="grid grid-cols-3 gap-2.5">
-                  <div>
-                    <label className="block text-xs font-bold">Fuel (L)</label>
-                    <input
-                      type="number"
-                      inputMode="decimal"
-                      min="0"
-                      step="0.01"
-                      value={editLiters}
-                      onChange={(e) =>
-                        setEditLiters(e.target.value.replace(/-/g, ""))
-                      }
-                      className={inputClass}
-                    />
+                <>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold">
+                        Fuel (L)
+                      </label>
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="0.01"
+                        value={editLiters}
+                        onChange={(e) =>
+                          setEditLiters(e.target.value.replace(/-/g, ""))
+                        }
+                        className={inputClass}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold">
+                        Odo (km)
+                      </label>
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min="0"
+                        value={editOdo}
+                        onChange={(e) =>
+                          setEditOdo(e.target.value.replace(/-/g, ""))
+                        }
+                        className={inputClass}
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-xs font-bold">Odo (km)</label>
-                    <input
-                      type="number"
-                      inputMode="numeric"
-                      min="0"
-                      value={editOdo}
-                      onChange={(e) =>
-                        setEditOdo(e.target.value.replace(/-/g, ""))
-                      }
-                      className={inputClass}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold">km/l</label>
-                    <input
-                      type="number"
-                      inputMode="decimal"
-                      min="0"
-                      step="0.01"
-                      placeholder="Auto"
-                      value={editMileage}
-                      onChange={(e) =>
-                        setEditMileage(e.target.value.replace(/-/g, ""))
-                      }
-                      className={inputClass}
-                    />
-                  </div>
-                </div>
+
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={editIsFullTank}
+                    onClick={() => setEditIsFullTank((prev) => !prev)}
+                    className="funky-btn w-full flex items-center justify-between px-4 py-2.5 rounded-2xl bg-[var(--accent-secondary)] cursor-pointer text-xs font-extrabold"
+                  >
+                    <span>
+                      {editIsFullTank
+                        ? "Full Tank (Calculates km/l)"
+                        : "Partial Fill (Accumulates liters)"}
+                    </span>
+                    <span
+                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${
+                        editIsFullTank
+                          ? "bg-emerald-600 border-white/40"
+                          : "bg-slate-400/40 dark:bg-slate-700 border-white/20"
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                          editIsFullTank ? "translate-x-6" : "translate-x-1"
+                        }`}
+                      />
+                    </span>
+                  </button>
+                </>
               )}
 
               <div>

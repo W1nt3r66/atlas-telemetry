@@ -107,6 +107,7 @@ function getRenewalCountdown(dateStr?: string) {
     return {
       statusLabel: `Expired ${Math.abs(diffDays)}d ago`,
       formattedDate,
+      diffDays,
       tone: "danger" as const,
     };
   }
@@ -114,19 +115,30 @@ function getRenewalCountdown(dateStr?: string) {
     return {
       statusLabel: "Expires Today",
       formattedDate,
+      diffDays,
       tone: "danger" as const,
+    };
+  }
+  if (diffDays <= 15) {
+    return {
+      statusLabel: `${diffDays}d left`,
+      formattedDate,
+      diffDays,
+      tone: "urgent" as const,
     };
   }
   if (diffDays <= 30) {
     return {
       statusLabel: `${diffDays}d left`,
       formattedDate,
+      diffDays,
       tone: "warning" as const,
     };
   }
   return {
     statusLabel: `${diffDays}d left`,
     formattedDate,
+    diffDays,
     tone: "ok" as const,
   };
 }
@@ -153,6 +165,7 @@ export default function DashboardPage() {
   const [quickDate, setQuickDate] = useState<string>(() =>
     getLocalDateString(0),
   );
+  const [quickAmount, setQuickAmount] = useState<string>("");
   const [quickOdo, setQuickOdo] = useState<string>("");
   const [quickBusy, setQuickBusy] = useState(false);
 
@@ -331,9 +344,20 @@ export default function DashboardPage() {
     },
   ];
 
+  const hasExpiredRenewal = renewalItems.some((r) => r.info?.tone === "danger");
+  const hasUrgentRenewal = renewalItems.some(
+    (r) => r.info?.tone === "urgent" || r.info?.tone === "danger",
+  );
+
   const maint = activeVehicle
     ? calculateMaintenanceStatus(activeVehicle, latestOdo, liveWeather)
     : null;
+
+  const serviceKmLeft = maint?.serviceKmLeft ?? null;
+  const isServiceOverdue = Boolean(maint?.isServiceDue);
+  const isServiceSoon = Boolean(
+    !isServiceOverdue && serviceKmLeft !== null && serviceKmLeft <= 500,
+  );
 
   const isRainyWeather = Boolean(
     liveWeather &&
@@ -428,6 +452,7 @@ export default function DashboardPage() {
     e.stopPropagation();
     if (!activeVehicle) return;
     setQuickDate(getLocalDateString(0));
+    setQuickAmount("");
     setQuickOdo(latestOdo > 0 ? String(latestOdo) : "");
     setQuickModalType(type);
   };
@@ -438,12 +463,14 @@ export default function DashboardPage() {
 
     setQuickBusy(true);
     const parsedOdo = quickOdo ? Math.max(0, Number(quickOdo)) : latestOdo;
+    const parsedAmount = quickAmount ? Math.max(0, Number(quickAmount)) : 0;
 
     await addLog({
       vehicle_id: activeVehicle.id,
       type: quickModalType,
       date: quickDate || getLocalDateString(0),
-      amount: 0,
+      created_at: new Date().toISOString(),
+      amount: parsedAmount,
       odo_reading: parsedOdo || null,
       category: quickModalType === "wash" ? "Wash" : "Service",
       notes:
@@ -453,6 +480,7 @@ export default function DashboardPage() {
     });
 
     setQuickBusy(false);
+    setQuickAmount("");
     setQuickModalType(null);
   };
 
@@ -486,7 +514,6 @@ export default function DashboardPage() {
         }}
         className="w-full max-w-full space-y-4 transition-transform duration-200 ease-out"
       >
-        {/* Device Clock Greeting, Weather Pill & Swipe Pagination Dots */}
         <div className="px-1 flex items-center justify-between gap-2">
           <p className="text-xs font-extrabold uppercase tracking-wider text-[var(--text-muted)] truncate">
             {greeting}, {user ? driverFirstName : "Guest"}
@@ -545,7 +572,6 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Hero Vehicle Banner (or Unified Guest Welcome Card When Logged Out) */}
         {!user ? (
           <div
             style={
@@ -671,10 +697,8 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* Single Cockpit Telemetry Cluster & Care Rings Tile */}
         <div className="funky-card p-5 sm:p-6 relative overflow-hidden max-w-full">
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 items-center">
-            {/* Left: Analog Sport Instrument Cluster */}
             <Link
               href={user ? "/logs?filter=fuel" : "/"}
               className="sm:col-span-6 flex flex-col items-center justify-center p-3.5 rounded-2xl bg-[var(--accent-secondary)] border border-[var(--border-color)] hover:brightness-105 transition-all min-w-0"
@@ -866,7 +890,6 @@ export default function DashboardPage() {
               </div>
             </Link>
 
-            {/* Right: Monthly Spend with MoM Trend Pill + Radial Wash & Service Rings */}
             <div className="sm:col-span-6 flex flex-col justify-between gap-4 min-w-0">
               <Link
                 href={user ? "/logs?filter=all" : "/"}
@@ -909,7 +932,6 @@ export default function DashboardPage() {
               </Link>
 
               <div className="grid grid-cols-2 gap-3">
-                {/* Wash Ring */}
                 <div
                   onClick={() => user && router.push("/logs?filter=wash")}
                   className="p-3 rounded-2xl bg-[var(--accent-secondary)] border border-[var(--border-color)] flex flex-col items-center text-center gap-2 cursor-pointer hover:brightness-105 transition-all min-w-0"
@@ -986,10 +1008,15 @@ export default function DashboardPage() {
                   </button>
                 </div>
 
-                {/* Service Ring */}
                 <div
                   onClick={() => user && router.push("/logs?filter=service")}
-                  className="p-3 rounded-2xl bg-[var(--accent-secondary)] border border-[var(--border-color)] flex flex-col items-center text-center gap-2 cursor-pointer hover:brightness-105 transition-all min-w-0"
+                  className={`p-3 rounded-2xl border flex flex-col items-center text-center gap-2 cursor-pointer hover:brightness-105 transition-all min-w-0 ${
+                    isServiceOverdue
+                      ? "bg-rose-500/12 border-rose-500/60 ring-1 ring-rose-500/30"
+                      : isServiceSoon
+                        ? "bg-amber-500/12 border-amber-500/60 ring-1 ring-amber-500/25"
+                        : "bg-[var(--accent-secondary)] border-[var(--border-color)]"
+                  }`}
                 >
                   <div className="relative w-12 h-12 flex items-center justify-center">
                     <svg
@@ -1011,11 +1038,13 @@ export default function DashboardPage() {
                         r="18"
                         fill="none"
                         stroke={
-                          enhancedTheme
-                            ? maint?.isServiceDue
-                              ? "#f43f5e"
-                              : "#10b981"
-                            : "#025cbc"
+                          isServiceOverdue
+                            ? "#f43f5e"
+                            : isServiceSoon
+                              ? "#f59e0b"
+                              : enhancedTheme
+                                ? "#10b981"
+                                : "#025cbc"
                         }
                         strokeWidth="4"
                         strokeLinecap="round"
@@ -1026,20 +1055,30 @@ export default function DashboardPage() {
                     </svg>
                     <Wrench
                       className={`w-4 h-4 absolute ${
-                        enhancedTheme
-                          ? maint?.isServiceDue
-                            ? "text-rose-500"
-                            : "text-emerald-600 dark:text-emerald-400"
-                          : "text-[#025cbc] dark:text-[#3898ec]"
+                        isServiceOverdue
+                          ? "text-rose-500 animate-pulse"
+                          : isServiceSoon
+                            ? "text-amber-500"
+                            : enhancedTheme
+                              ? "text-emerald-600 dark:text-emerald-400"
+                              : "text-[#025cbc] dark:text-[#3898ec]"
                       }`}
                     />
                   </div>
 
                   <div>
-                    <div className="text-xs font-black tabular-nums leading-tight">
+                    <div
+                      className={`text-xs font-black tabular-nums leading-tight ${
+                        isServiceOverdue
+                          ? "text-rose-600 dark:text-rose-300 animate-pulse"
+                          : isServiceSoon
+                            ? "text-amber-600 dark:text-amber-300"
+                            : ""
+                      }`}
+                    >
                       {maint
                         ? maint.isServiceDue
-                          ? "Due!"
+                          ? "Due Now!"
                           : `${(maint.serviceKmLeft ?? 0).toLocaleString()} km`
                         : "Service"}
                     </div>
@@ -1055,9 +1094,13 @@ export default function DashboardPage() {
                     disabled={!activeVehicle}
                     onClick={(e) => openQuickCareModal(e, "service")}
                     className={`funky-btn w-full py-1 px-2 rounded-full text-[10px] font-extrabold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50 ${
-                      enhancedTheme
-                        ? "bg-emerald-500/12 border-emerald-400/35 text-emerald-700 dark:text-emerald-300"
-                        : "bg-white/30 dark:bg-white/10"
+                      isServiceOverdue
+                        ? "bg-rose-500/20 border-rose-500/45 text-rose-700 dark:text-rose-200"
+                        : isServiceSoon
+                          ? "bg-amber-500/20 border-amber-500/45 text-amber-800 dark:text-amber-200"
+                          : enhancedTheme
+                            ? "bg-emerald-500/12 border-emerald-400/35 text-emerald-700 dark:text-emerald-300"
+                            : "bg-white/30 dark:bg-white/10"
                     }`}
                   >
                     <CheckCircle2 className="w-2.5 h-2.5" />
@@ -1069,10 +1112,8 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Running Economics (₹/km) + Compliance & Renewal Dates */}
         {activeVehicle && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Cost-Per-Kilometer & True Ownership Economics */}
             <Link
               href={user ? "/logs" : "/"}
               className="funky-card p-5 flex flex-col justify-between gap-3.5 hover:brightness-105 transition-all min-w-0"
@@ -1152,7 +1193,6 @@ export default function DashboardPage() {
                 </div>
               </div>
 
-              {/* Fuel vs Care Cost Ratio Bar */}
               <div className="space-y-1">
                 <div className="flex justify-between text-[10px] font-extrabold">
                   <span
@@ -1194,18 +1234,38 @@ export default function DashboardPage() {
               </div>
             </Link>
 
-            {/* Compliance & Renewal Dates Vault */}
-            <div className="funky-card p-5 flex flex-col justify-between gap-3 min-w-0">
+            <div
+              className={`funky-card p-5 flex flex-col justify-between gap-3 min-w-0 ${
+                hasExpiredRenewal
+                  ? "border-rose-500/55"
+                  : hasUrgentRenewal
+                    ? "border-amber-500/55"
+                    : ""
+              }`}
+            >
               <div className="flex items-center justify-between gap-2">
                 <span className="font-black text-sm flex items-center gap-1.5">
                   <ShieldCheck
                     className={`w-4 h-4 ${
-                      enhancedTheme
-                        ? "text-[#15803d] dark:text-emerald-400"
-                        : "text-[#025cbc] dark:text-[#3898ec]"
+                      hasExpiredRenewal
+                        ? "text-rose-500 animate-pulse"
+                        : hasUrgentRenewal
+                          ? "text-amber-500"
+                          : enhancedTheme
+                            ? "text-[#15803d] dark:text-emerald-400"
+                            : "text-[#025cbc] dark:text-[#3898ec]"
                     }`}
                   />
                   Renewal Dates
+                  {hasExpiredRenewal ? (
+                    <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-rose-500/20 text-rose-600 dark:text-rose-300 border border-rose-500/40 animate-pulse">
+                      Expired
+                    </span>
+                  ) : hasUrgentRenewal ? (
+                    <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/40">
+                      Due Soon
+                    </span>
+                  ) : null}
                 </span>
                 <Link
                   href="/garage"
@@ -1217,19 +1277,29 @@ export default function DashboardPage() {
 
               <div className="space-y-2">
                 {renewalItems.map(({ label, info }) => {
+                  const rowHighlight = !info
+                    ? "bg-[var(--accent-secondary)] border-[var(--border-color)]"
+                    : info.tone === "danger"
+                      ? "bg-rose-500/12 border-rose-500/55"
+                      : info.tone === "urgent"
+                        ? "bg-amber-500/12 border-amber-500/55"
+                        : "bg-[var(--accent-secondary)] border-[var(--border-color)]";
+
                   const badgeClass = !info
                     ? "bg-[var(--accent-secondary)] text-[var(--text-muted)] border-[var(--border-color)]"
                     : info.tone === "danger"
-                      ? "bg-red-500/20 text-[#b91c1c] dark:text-red-300 border-red-500/45"
-                      : info.tone === "warning"
-                        ? "bg-amber-500/20 text-[#92400e] dark:text-amber-300 border-amber-500/45"
-                        : "bg-[#15803d]/15 text-[#14532d] dark:text-emerald-300 border-[#15803d]/40";
+                      ? "bg-rose-500/20 text-[#b91c1c] dark:text-red-300 border-rose-500/45 animate-pulse"
+                      : info.tone === "urgent"
+                        ? "bg-amber-500/25 text-[#92400e] dark:text-amber-200 border-amber-500/50"
+                        : info.tone === "warning"
+                          ? "bg-amber-500/15 text-[#92400e] dark:text-amber-300 border-amber-500/35"
+                          : "bg-[#15803d]/15 text-[#14532d] dark:text-emerald-300 border-[#15803d]/40";
 
                   return (
                     <Link
                       key={label}
                       href="/garage"
-                      className="px-3.5 py-2.5 rounded-2xl bg-[var(--accent-secondary)] border border-[var(--border-color)] flex items-center justify-between gap-2 hover:brightness-105 transition-all"
+                      className={`px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-2 hover:brightness-105 transition-all ${rowHighlight}`}
                     >
                       <div className="min-w-0">
                         <div className="text-xs font-extrabold">{label}</div>
@@ -1253,7 +1323,6 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* Collapsible Recent Logs Dropdown Card */}
         <div className="funky-card p-4 sm:p-5 max-w-full">
           <div className="flex items-start justify-between gap-2">
             <button
@@ -1396,7 +1465,6 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Quick Wash / Service Date & Odometer Modal */}
       {quickModalType && activeVehicle && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-sm">
           <div className="glass-modal w-full max-w-sm p-5 sm:p-6 space-y-4">
@@ -1408,7 +1476,7 @@ export default function DashboardPage() {
                     : "Log Periodic Service"}
                 </h2>
                 <p className="text-xs text-[var(--text-muted)]">
-                  {activeVehicle.name} • Select date
+                  {activeVehicle.name} • Select date &amp; optional cost
                 </p>
               </div>
               <button
@@ -1446,16 +1514,40 @@ export default function DashboardPage() {
                 </button>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold">Date</label>
-                <input
-                  type="date"
-                  required
-                  value={quickDate}
-                  max={getLocalDateString(0)}
-                  onChange={(e) => setQuickDate(e.target.value)}
-                  className="flex items-center w-full h-11 mt-1.5 px-3.5 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-input)] text-[var(--text-main)] text-[16px] sm:text-sm font-medium leading-none appearance-none focus:outline-none"
-                />
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-bold">Date</label>
+                  <input
+                    type="date"
+                    required
+                    value={quickDate}
+                    max={getLocalDateString(0)}
+                    onChange={(e) => setQuickDate(e.target.value)}
+                    className="flex items-center w-full h-11 mt-1.5 px-3 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-input)] text-[var(--text-main)] text-[16px] sm:text-sm font-medium leading-none appearance-none focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold">
+                    Amount (₹){" "}
+                    <span className="text-[var(--text-muted)] font-normal">
+                      (opt)
+                    </span>
+                  </label>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="0.01"
+                    placeholder="0"
+                    value={quickAmount}
+                    onWheel={(e) => e.currentTarget.blur()}
+                    onChange={(e) =>
+                      setQuickAmount(e.target.value.replace(/-/g, ""))
+                    }
+                    className="flex items-center w-full h-11 mt-1.5 px-3.5 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-input)] text-[var(--text-main)] text-[16px] sm:text-sm font-medium leading-none appearance-none focus:outline-none"
+                  />
+                </div>
               </div>
 
               {quickModalType === "service" && (

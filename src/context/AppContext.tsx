@@ -55,6 +55,7 @@ export interface LogEntry {
   amount: number;
   fuel_liters?: number | null;
   odo_reading?: number | null;
+  is_full_tank?: boolean;
   category: string;
   notes: string;
   calculated_mileage?: number | null;
@@ -135,7 +136,6 @@ function recalculateAllFuelMileages(
     initialOdoByVehicle[v.id] = Number(v.initial_odo || 0);
   });
 
-  // Sort chronologically by date/time ascending, then odometer ascending
   const fuelLogs = allLogs
     .filter((l) => l.type === "fuel")
     .sort((a, b) => {
@@ -146,39 +146,58 @@ function recalculateAllFuelMileages(
       return Number(a.odo_reading || 0) - Number(b.odo_reading || 0);
     });
 
-  const lastOdoByVehicle: Record<string, number> = { ...initialOdoByVehicle };
+  const lastFullOdoByVehicle: Record<string, number> = {
+    ...initialOdoByVehicle,
+  };
+  const pendingPartialLitersByVehicle: Record<string, number> = {};
   const mileageById: Record<string, number | null> = {};
 
   for (const entry of fuelLogs) {
     const vId = entry.vehicle_id;
     const odo = Number(entry.odo_reading || 0);
     const liters = Number(entry.fuel_liters || 0);
-    const prevOdo = lastOdoByVehicle[vId] || 0;
-    const existingMileage =
-      entry.calculated_mileage !== null &&
-      entry.calculated_mileage !== undefined &&
-      Number(entry.calculated_mileage) > 0
-        ? Number(entry.calculated_mileage)
-        : null;
+    const isFull = entry.is_full_tank !== false;
 
-    if (odo > 0 && liters > 0 && prevOdo > 0 && odo > prevOdo) {
-      mileageById[entry.id] = Number(((odo - prevOdo) / liters).toFixed(2));
-    } else if (existingMileage !== null) {
-      mileageById[entry.id] = existingMileage;
+    if (!isFull) {
+      if (liters > 0) {
+        pendingPartialLitersByVehicle[vId] =
+          (pendingPartialLitersByVehicle[vId] || 0) + liters;
+      }
+      mileageById[entry.id] = null;
+      continue;
+    }
+
+    const prevFullOdo = lastFullOdoByVehicle[vId] || 0;
+    const accumulatedLiters =
+      (pendingPartialLitersByVehicle[vId] || 0) + liters;
+
+    if (
+      odo > 0 &&
+      accumulatedLiters > 0 &&
+      prevFullOdo > 0 &&
+      odo > prevFullOdo
+    ) {
+      mileageById[entry.id] = Number(
+        ((odo - prevFullOdo) / accumulatedLiters).toFixed(2),
+      );
     } else {
       mileageById[entry.id] = null;
     }
 
-    // Always track the immediately preceding fill's odometer (when > 0)
+    pendingPartialLitersByVehicle[vId] = 0;
     if (odo > 0) {
-      lastOdoByVehicle[vId] = odo;
+      lastFullOdoByVehicle[vId] = odo;
     }
   }
 
   return allLogs
     .map((l) =>
       l.type === "fuel"
-        ? { ...l, calculated_mileage: mileageById[l.id] ?? null }
+        ? {
+            ...l,
+            is_full_tank: l.is_full_tank !== false,
+            calculated_mileage: mileageById[l.id] ?? null,
+          }
         : l,
     )
     .sort((a, b) => {
@@ -339,15 +358,12 @@ function parseMotorlyGarageData(raw: any, fallbackEmail?: string) {
       const noteParts = [f.station, f.notes || f.note || f.description].filter(
         Boolean,
       );
-      const legacyMileage =
-        Number(
-          f.calculated_mileage ??
-            f.mileage ??
-            f.kmpl ??
-            f.efficiency ??
-            f.avg ??
-            0,
-        ) || null;
+      const isFullTank =
+        typeof f.is_full_tank === "boolean"
+          ? f.is_full_tank
+          : typeof f.isFullTank === "boolean"
+            ? f.isFullTank
+            : true;
 
       return {
         id: f.id || `motorly-f-${idx}`,
@@ -358,9 +374,10 @@ function parseMotorlyGarageData(raw: any, fallbackEmail?: string) {
         amount,
         fuel_liters: liters,
         odo_reading: odo,
+        is_full_tank: isFullTank,
         category: "Fuel",
         notes: noteParts.join(" • ") || "Fuel Fill",
-        calculated_mileage: legacyMileage,
+        calculated_mileage: null,
       };
     },
   );
@@ -516,6 +533,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           amount: l.amount,
           liters: l.fuel_liters ?? 0,
           odometer: l.odo_reading ?? 0,
+          is_full_tank: l.is_full_tank !== false,
           note: l.notes,
           category: "Fuel",
           calculated_mileage: l.calculated_mileage ?? null,
@@ -771,6 +789,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const nowIso = new Date().toISOString();
     const newLog: LogEntry = {
       ...entry,
+      is_full_tank:
+        entry.type === "fuel" ? entry.is_full_tank !== false : undefined,
       created_at: entry.created_at || nowIso,
       id: "log-" + Date.now(),
     };
