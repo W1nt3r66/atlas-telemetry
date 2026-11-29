@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import { useApp, LogEntry } from "@/context/AppContext";
 import {
   calculateMaintenanceStatus,
@@ -34,6 +34,18 @@ const TELEMETRY_DOT: Record<LogEntry["type"], string> = {
   service: "#10b981",
   wash: "#f59e0b",
 };
+
+function getAddedOrderTimestamp(log: LogEntry): number {
+  const rawCreated = (log as LogEntry & { created_at?: string | null })
+    .created_at;
+  if (rawCreated) {
+    const ts = Date.parse(rawCreated);
+    if (!Number.isNaN(ts)) return ts;
+  }
+  const numericId = Number(log.id);
+  if (!Number.isNaN(numericId) && numericId > 0) return numericId;
+  return 0;
+}
 
 function polarToCartesian(cx: number, cy: number, r: number, angleDeg: number) {
   const rad = ((angleDeg - 90) * Math.PI) / 180;
@@ -216,6 +228,26 @@ export default function DashboardPage() {
   const vLogs = activeVehicle
     ? logs.filter((l) => l.vehicle_id === activeVehicle.id)
     : [];
+
+  const lastFiveAddedLogs = useMemo(() => {
+    if (!activeVehicle) return [];
+    const matching = logs.filter((l) => l.vehicle_id === activeVehicle.id);
+    const hasTimestamps = matching.some((l) => getAddedOrderTimestamp(l) > 0);
+    if (!hasTimestamps) {
+      return matching.slice(0, 5);
+    }
+    return [...matching]
+      .map((item, index) => ({ item, index }))
+      .sort((a, b) => {
+        const tsA = getAddedOrderTimestamp(a.item);
+        const tsB = getAddedOrderTimestamp(b.item);
+        if (tsB !== tsA) return tsB - tsA;
+        return a.index - b.index;
+      })
+      .slice(0, 5)
+      .map(({ item }) => item);
+  }, [logs, activeVehicle]);
+
   const fuelLogs = vLogs.filter((l) => l.type === "fuel");
 
   const latestOdo = activeVehicle
@@ -234,9 +266,13 @@ export default function DashboardPage() {
       ? validMileages.reduce((a, b) => a + b, 0) / validMileages.length
       : 0;
 
+  const bestMileageNum =
+    validMileages.length > 0 ? Math.max(...validMileages) : 0;
+
   const avgMileage = avgMileageNum > 0 ? avgMileageNum.toFixed(2) : "0.0";
   const latestMileage =
     validMileages.length > 0 ? validMileages[0].toFixed(2) : "0.0";
+  const bestMileage = bestMileageNum > 0 ? bestMileageNum.toFixed(1) : "—";
 
   const currentMonth = getMonthPrefix(0);
   const previousMonth = getMonthPrefix(-1);
@@ -432,7 +468,7 @@ export default function DashboardPage() {
     "Driver"
   ).split(" ")[0];
 
-  const latestLog = vLogs[0] || null;
+  const latestAddedLog = lastFiveAddedLogs[0] || null;
   const vehicleAvatarKey =
     (activeVehicle as { avatar?: string | null } | null)?.avatar || null;
   const vehicleYear =
@@ -794,21 +830,33 @@ export default function DashboardPage() {
                 </div>
               </div>
 
-              <div className="mt-2 pt-2.5 border-t border-[var(--border-subtle)] w-full flex items-center justify-between text-[11px] font-bold text-[var(--text-muted)] px-1">
-                <span>
+              <div className="mt-2 pt-2.5 border-t border-[var(--border-subtle)] w-full flex items-center justify-between gap-1 text-[10.5px] font-bold text-[var(--text-muted)] px-1">
+                <span className="truncate">
                   Last:{" "}
                   <strong
                     className={
                       enhancedTheme
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : "font-bold"
+                        ? "text-[#025cbc] dark:text-[#60a5fa]"
+                        : "text-[var(--text-main)]"
                     }
                   >
-                    {latestMileage} km/l
+                    {latestMileage}
+                  </strong>
+                </span>
+                <span className="truncate">
+                  Best:{" "}
+                  <strong
+                    className={
+                      enhancedTheme
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : "text-[var(--text-main)]"
+                    }
+                  >
+                    {bestMileage}
                   </strong>
                 </span>
                 <span
-                  className={`flex items-center gap-1 ${
+                  className={`flex items-center gap-0.5 shrink-0 ${
                     enhancedTheme ? "text-[#025cbc] dark:text-[#60a5fa]" : ""
                   }`}
                 >
@@ -1219,7 +1267,7 @@ export default function DashboardPage() {
                   <h2 className="font-black text-sm sm:text-base">
                     Recent Logs
                   </h2>
-                  {vLogs.length > 0 && (
+                  {lastFiveAddedLogs.length > 0 && (
                     <span
                       className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border tabular-nums ${
                         enhancedTheme
@@ -1227,27 +1275,28 @@ export default function DashboardPage() {
                           : "bg-[var(--accent-secondary)] border-[var(--border-color)]"
                       }`}
                     >
-                      {vLogs.length}
+                      {lastFiveAddedLogs.length}
                     </span>
                   )}
                 </div>
                 {!logsExpanded && (
                   <p className="text-[11px] text-[var(--text-muted)] mt-1 leading-snug break-words flex items-start gap-1.5">
-                    {latestLog ? (
+                    {latestAddedLog ? (
                       <>
                         {enhancedTheme && (
                           <span
                             className="w-1.5 h-1.5 rounded-full shrink-0 mt-1"
                             style={{
                               backgroundColor:
-                                TELEMETRY_DOT[latestLog.type] || "#6366f1",
+                                TELEMETRY_DOT[latestAddedLog.type] || "#6366f1",
                             }}
                           />
                         )}
                         <span>
-                          Latest: {latestLog.category} • {latestLog.date}
-                          {latestLog.amount > 0
-                            ? ` • ₹${latestLog.amount.toLocaleString()}`
+                          Latest: {latestAddedLog.category} •{" "}
+                          {latestAddedLog.date}
+                          {latestAddedLog.amount > 0
+                            ? ` • ₹${latestAddedLog.amount.toLocaleString()}`
                             : ""}
                         </span>
                       </>
@@ -1281,7 +1330,7 @@ export default function DashboardPage() {
 
           {logsExpanded && (
             <div className="mt-3 pt-2 border-t border-[var(--border-subtle)]">
-              {vLogs.length === 0 ? (
+              {lastFiveAddedLogs.length === 0 ? (
                 <p className="text-xs text-[var(--text-muted)] py-3 leading-relaxed">
                   {!user
                     ? "Log in or create an account to check under the hood of your car's diagnostics."
@@ -1289,7 +1338,7 @@ export default function DashboardPage() {
                 </p>
               ) : (
                 <div className="divide-y divide-[var(--border-subtle)]">
-                  {vLogs.slice(0, 5).map((item) => (
+                  {lastFiveAddedLogs.map((item) => (
                     <div
                       key={item.id}
                       className="py-2.5 flex items-center justify-between gap-2.5 text-xs"

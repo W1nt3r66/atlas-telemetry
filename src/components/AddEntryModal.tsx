@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { createWorker } from "tesseract.js";
 import { useApp } from "@/context/AppContext";
 import {
@@ -123,7 +123,7 @@ function sanitizePositiveNumber(raw: string): string {
 }
 
 export default function AddEntryModal({ isOpen, onClose }: Props) {
-  const { activeVehicle, addLog } = useApp();
+  const { activeVehicle, logs, addLog } = useApp();
   const [entryType, setEntryType] = useState<
     "fuel" | "expense" | "service" | "wash"
   >("fuel");
@@ -141,7 +141,26 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
 
+  const latestOdo = activeVehicle
+    ? Math.max(
+        Number(activeVehicle.initial_odo || 0),
+        ...logs
+          .filter((l) => l.vehicle_id === activeVehicle.id)
+          .map((l) => Number(l.odo_reading || 0)),
+      )
+    : 0;
+
+  useEffect(() => {
+    if (isOpen && activeVehicle && latestOdo > 0 && !odoReading) {
+      setOdoReading(String(latestOdo));
+    }
+  }, [isOpen, activeVehicle, latestOdo]);
+
   if (!isOpen || !activeVehicle) return null;
+
+  const numericOdo = odoReading ? Number(odoReading) : null;
+  const isOdoLowerThanLast =
+    numericOdo !== null && latestOdo > 0 && numericOdo < latestOdo;
 
   const handleReceiptScan = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -208,6 +227,7 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
       vehicle_id: activeVehicle.id,
       type: entryType,
       date,
+      created_at: new Date().toISOString(),
       amount: numericAmount,
       fuel_liters:
         entryType === "fuel" && fuelLiters
@@ -395,7 +415,12 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
                 />
               </div>
               <div className="min-w-0">
-                <label className="block text-xs font-bold">Odometer (km)</label>
+                <label className="block text-xs font-bold truncate">
+                  Odometer (km)
+                  {latestOdo > 0
+                    ? ` • Last: ${latestOdo.toLocaleString()}`
+                    : ""}
+                </label>
                 <input
                   type="number"
                   inputMode="numeric"
@@ -407,7 +432,11 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
                   onChange={(e) =>
                     setOdoReading(sanitizePositiveNumber(e.target.value))
                   }
-                  className={inputClass}
+                  className={`${inputClass} ${
+                    isOdoLowerThanLast
+                      ? "!border-amber-500 ring-2 ring-amber-500/25"
+                      : ""
+                  }`}
                 />
               </div>
             </div>
@@ -466,8 +495,11 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
                   entryType === "expense" ? "min-w-0" : "col-span-2 min-w-0"
                 }
               >
-                <label className="block text-xs font-bold">
+                <label className="block text-xs font-bold truncate">
                   Odometer (optional)
+                  {latestOdo > 0
+                    ? ` • Last: ${latestOdo.toLocaleString()}`
+                    : ""}
                 </label>
                 <input
                   type="number"
@@ -479,10 +511,21 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
                   onChange={(e) =>
                     setOdoReading(sanitizePositiveNumber(e.target.value))
                   }
-                  className={inputClass}
+                  className={`${inputClass} ${
+                    isOdoLowerThanLast
+                      ? "!border-amber-500 ring-2 ring-amber-500/25"
+                      : ""
+                  }`}
                 />
               </div>
             </div>
+          )}
+
+          {isOdoLowerThanLast && (
+            <p className="text-[11px] font-bold text-amber-600 dark:text-amber-400">
+              Entered odometer ({numericOdo?.toLocaleString()} km) is below last
+              logged ({latestOdo.toLocaleString()} km), which can affect km/l.
+            </p>
           )}
 
           <div className="min-w-0">

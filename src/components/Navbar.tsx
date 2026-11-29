@@ -807,7 +807,7 @@ export default function Navbar() {
           onClick={() => setIsAddOpen(true)}
           aria-label="Add Entry"
           title="Add Entry"
-          className="funky-btn-primary fixed bottom-20 right-4 sm:bottom-6 sm:right-6 z-50 w-12 h-12 rounded-full flex items-center justify-center shadow-xl cursor-pointer transition-transform hover:scale-105 active:scale-95"
+          className="funky-btn-primary fixed bottom-24 right-4 sm:bottom-6 sm:right-6 z-50 w-12 h-12 rounded-full flex items-center justify-center shadow-xl cursor-pointer transition-transform hover:scale-105 active:scale-95"
         >
           <Plus className="w-5 h-5 stroke-[2.75]" />
         </button>
@@ -816,7 +816,7 @@ export default function Navbar() {
       {user && (
         <nav
           aria-label="Primary Navigation"
-          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[305px]"
+          className="fixed bottom-7 left-1/2 -translate-x-1/2 z-40 w-[305px]"
         >
           <div className="funky-card px-2 py-2 !rounded-full flex items-center justify-between gap-1 shadow-xl">
             {navLinks.map(({ href, label, icon: Icon }) => {

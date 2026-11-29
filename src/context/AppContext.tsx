@@ -51,6 +51,7 @@ export interface LogEntry {
   vehicle_id: string;
   type: "fuel" | "expense" | "service" | "wash";
   date: string;
+  created_at?: string | null;
   amount: number;
   fuel_liters?: number | null;
   odo_reading?: number | null;
@@ -74,6 +75,19 @@ const EMPTY_OWNER: OwnerProfile = {
   phone: "",
   city: "",
 };
+
+function getLogSortTimestamp(entry: LogEntry): number {
+  if (entry.created_at) {
+    const parsed = Date.parse(entry.created_at);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  const datePart = String(entry.date || "").trim();
+  if (datePart) {
+    const dayEnd = Date.parse(`${datePart}T23:59:59`);
+    if (!Number.isNaN(dayEnd)) return dayEnd;
+  }
+  return 0;
+}
 
 function normalizeAvatarKey(
   rawAvatar: unknown,
@@ -121,12 +135,14 @@ function recalculateAllFuelMileages(
     initialOdoByVehicle[v.id] = Number(v.initial_odo || 0);
   });
 
-  // Sort chronologically by date ascending, then odometer ascending
+  // Sort chronologically by date/time ascending, then odometer ascending
   const fuelLogs = allLogs
     .filter((l) => l.type === "fuel")
     .sort((a, b) => {
       const dateCmp = String(a.date || "").localeCompare(String(b.date || ""));
       if (dateCmp !== 0) return dateCmp;
+      const timeCmp = getLogSortTimestamp(a) - getLogSortTimestamp(b);
+      if (timeCmp !== 0) return timeCmp;
       return Number(a.odo_reading || 0) - Number(b.odo_reading || 0);
     });
 
@@ -166,6 +182,8 @@ function recalculateAllFuelMileages(
         : l,
     )
     .sort((a, b) => {
+      const tsDiff = getLogSortTimestamp(b) - getLogSortTimestamp(a);
+      if (tsDiff !== 0) return tsDiff;
       const dateCmp = String(b.date || "").localeCompare(String(a.date || ""));
       if (dateCmp !== 0) return dateCmp;
       return Number(b.odo_reading || 0) - Number(a.odo_reading || 0);
@@ -336,6 +354,7 @@ function parseMotorlyGarageData(raw: any, fallbackEmail?: string) {
         vehicle_id: vId,
         type: "fuel",
         date: f.date || today,
+        created_at: f.created_at || f.createdAt || null,
         amount,
         fuel_liters: liters,
         odo_reading: odo,
@@ -367,6 +386,7 @@ function parseMotorlyGarageData(raw: any, fallbackEmail?: string) {
         vehicle_id: e.vehicleId || e.vehicle_id || defaultVehicleId,
         type,
         date: e.date || today,
+        created_at: e.created_at || e.createdAt || null,
         amount: Number(e.amount ?? 0),
         odo_reading: Number(e.odometer ?? e.odo_reading ?? 0) || null,
         category: cat,
@@ -492,6 +512,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           id: l.id,
           vehicleId: l.vehicle_id,
           date: l.date,
+          created_at: l.created_at ?? null,
           amount: l.amount,
           liters: l.fuel_liters ?? 0,
           odometer: l.odo_reading ?? 0,
@@ -506,6 +527,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           id: l.id,
           vehicleId: l.vehicle_id,
           date: l.date,
+          created_at: l.created_at ?? null,
           amount: l.amount,
           category: l.category,
           odometer: l.odo_reading ?? null,
@@ -746,8 +768,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const addLog = async (entry: Omit<LogEntry, "id">) => {
+    const nowIso = new Date().toISOString();
     const newLog: LogEntry = {
       ...entry,
+      created_at: entry.created_at || nowIso,
       id: "log-" + Date.now(),
     };
 

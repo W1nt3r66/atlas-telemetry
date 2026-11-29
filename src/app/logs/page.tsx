@@ -19,6 +19,21 @@ import {
 
 type FilterTab = "all" | "fuel" | "expense" | "service" | "wash";
 
+function formatLogDateTime(entry: LogEntry): string {
+  if (entry.created_at) {
+    const parsed = new Date(entry.created_at);
+    if (!Number.isNaN(parsed.getTime())) {
+      const timeStr = parsed.toLocaleTimeString("en-IN", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true,
+      });
+      return `${entry.date} • ${timeStr}`;
+    }
+  }
+  return entry.date;
+}
+
 const CATEGORY_THEME: Record<
   LogEntry["type"],
   {
@@ -498,7 +513,7 @@ function LogsContent() {
       .map(
         (l) => `
         <tr>
-          <td>${l.date}</td>
+          <td>${formatLogDateTime(l)}</td>
           <td><strong>${l.category}</strong></td>
           <td>${(l.notes || l.category).replace(/</g, "&lt;")}</td>
           <td style="text-align:right;">${l.odo_reading ? l.odo_reading.toLocaleString() + " km" : "—"}</td>
@@ -534,7 +549,7 @@ function LogsContent() {
           <table>
             <thead>
               <tr>
-                <th>Date</th>
+                <th>Date &amp; Time</th>
                 <th>Category</th>
                 <th>Vendor &amp; Details</th>
                 <th style="text-align:right;">Odometer</th>
@@ -1095,7 +1110,7 @@ function LogsContent() {
                                 {entry.notes || entry.category}
                               </div>
                               <div className="text-[10px] font-semibold text-[var(--text-muted)]">
-                                {entry.date}
+                                {formatLogDateTime(entry)}
                                 {entry.odo_reading
                                   ? ` • ${entry.odo_reading.toLocaleString()} km`
                                   : ""}

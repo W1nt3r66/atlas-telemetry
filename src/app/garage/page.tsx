@@ -375,8 +375,12 @@ export default function GaragePage() {
             return (
               <div
                 key={`${v.id}-${avatarTick}`}
-                className={`funky-card p-5 space-y-3 shrink-0 w-[300px] sm:w-[340px] snap-start ${
-                  isActive ? "ring-2 ring-[var(--accent-primary)]" : ""
+                className={`funky-card p-5 space-y-3 shrink-0 w-[300px] sm:w-[340px] snap-start transition-all ${
+                  isActive
+                    ? enhancedTheme
+                      ? "border-2 border-emerald-500/80 dark:border-emerald-400/80 ring-2 ring-emerald-500/20"
+                      : "border-2 border-[#0e84eb] dark:border-[#3898ec] ring-2 ring-[#0e84eb]/25"
+                    : ""
                 }`}
               >
                 {isEditing ? (
@@ -546,7 +550,7 @@ export default function GaragePage() {
                               maskImage:
                                 "linear-gradient(to right, #000 52%, transparent 100%)",
                             }}
-                            className="w-28 h-16 flex items-center justify-start shrink-0 [&_img]:!w-full [&_img]:!h-full [&_img]:!max-w-none [&_img]:!object-cover [&_img]:!object-left [&_div]:!w-full [&_div]:!h-full [&_div]:!max-w-none [&_div]:!flex [&_div]:!items-center [&_div]:!justify-start"
+                            className="w-24 h-16 flex items-center justify-start shrink-0 [&_img]:!w-full [&_img]:!h-full [&_img]:!max-w-none [&_img]:!object-cover [&_img]:!object-left [&_div]:!w-full [&_div]:!h-full [&_div]:!max-w-none [&_div]:!flex [&_div]:!items-center [&_div]:!justify-start"
                           >
                             <VehicleAvatar
                               avatarKey={currentCardAvatar}
@@ -555,7 +559,7 @@ export default function GaragePage() {
                             />
                           </div>
                         )}
-                        <div className="min-w-0 flex-1 pl-1.5">
+                        <div className="min-w-0 flex-1 pl-1">
                           <div className="text-[11px] font-extrabold text-[var(--text-muted)] truncate">
                             {v.plate || "NO PLATE"} • {v.fuel_type}
                           </div>
@@ -568,29 +572,26 @@ export default function GaragePage() {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1 shrink-0">
+                      {isActive ? (
+                        <span
+                          className={
+                            enhancedTheme
+                              ? "shrink-0 px-2.5 py-1 rounded-full text-[10px] font-black inline-flex items-center gap-1 text-white bg-gradient-to-r from-[#0e84eb] via-indigo-500 to-emerald-500 shadow-sm border border-white/25"
+                              : "funky-btn-primary shrink-0 px-2.5 py-1 rounded-full text-[10px] font-black inline-flex items-center gap-1"
+                          }
+                        >
+                          <Check className="w-3 h-3 stroke-[2.75]" />
+                          <span>Active</span>
+                        </span>
+                      ) : (
                         <button
                           type="button"
-                          onClick={() => startEdit(v)}
-                          title="Edit Vehicle, Avatar & Renewal Dates"
-                          className="funky-btn p-2 rounded-full bg-[var(--accent-secondary)] cursor-pointer"
+                          onClick={() => setActiveVehicleId(v.id)}
+                          className="funky-btn shrink-0 px-3 py-1 rounded-full bg-[var(--accent-secondary)] text-[11px] font-extrabold cursor-pointer"
                         >
-                          <Pencil className="w-3.5 h-3.5" />
+                          Select
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (confirm(`Remove ${v.name} from your garage?`)) {
-                              deleteVehicle(v.id);
-                              triggerToast("Vehicle removed");
-                            }
-                          }}
-                          title="Delete Vehicle"
-                          className="funky-btn p-2 rounded-full bg-[var(--accent-secondary)] text-red-500 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
@@ -606,21 +607,36 @@ export default function GaragePage() {
                     </div>
 
                     <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-[var(--border-subtle)] text-xs">
-                      <span className="font-semibold text-[var(--text-muted)]">
+                      <span className="font-semibold text-[var(--text-muted)] truncate">
                         Every{" "}
                         {(v.service_interval_km || 10000).toLocaleString()} km
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => setActiveVehicleId(v.id)}
-                        className={`px-3.5 py-1 rounded-full font-extrabold cursor-pointer ${
-                          isActive
-                            ? "funky-btn-primary"
-                            : "funky-btn bg-[var(--accent-secondary)]"
-                        }`}
-                      >
-                        {isActive ? "Active" : "Select"}
-                      </button>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => startEdit(v)}
+                          title="Edit Vehicle, Avatar & Renewal Dates"
+                          aria-label="Edit Vehicle"
+                          className="funky-btn p-2 rounded-full bg-[var(--accent-secondary)] cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (confirm(`Remove ${v.name} from your garage?`)) {
+                              deleteVehicle(v.id);
+                              triggerToast("Vehicle removed");
+                            }
+                          }}
+                          title="Delete Vehicle"
+                          aria-label="Delete Vehicle"
+                          className="funky-btn p-2 rounded-full bg-[var(--accent-secondary)] text-red-500 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
                   </>
                 )}
@@ -639,7 +655,7 @@ export default function GaragePage() {
             <Plus className="w-4 h-4" /> Add New Vehicle
           </h2>
           <span className="text-[11px] font-bold text-[var(--text-muted)]">
-            - Required fields
+            * Required fields
           </span>
         </div>
 
