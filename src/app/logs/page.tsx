@@ -132,6 +132,39 @@ function buildSmoothPath(points: { x: number; y: number }[]): string {
   return d;
 }
 
+function polarToCartesian(cx: number, cy: number, r: number, angleDeg: number) {
+  const rad = ((angleDeg - 90) * Math.PI) / 180;
+  return {
+    x: cx + r * Math.cos(rad),
+    y: cy + r * Math.sin(rad),
+  };
+}
+
+function describeDonutSlicePath(
+  cx: number,
+  cy: number,
+  outerR: number,
+  innerR: number,
+  startAngle: number,
+  endAngle: number,
+): string {
+  const sweep = Math.min(359.99, Math.max(0.01, endAngle - startAngle));
+  const actualEnd = startAngle + sweep;
+  const outerStart = polarToCartesian(cx, cy, outerR, startAngle);
+  const outerEnd = polarToCartesian(cx, cy, outerR, actualEnd);
+  const innerEnd = polarToCartesian(cx, cy, innerR, actualEnd);
+  const innerStart = polarToCartesian(cx, cy, innerR, startAngle);
+  const largeArc = sweep > 180 ? "1" : "0";
+
+  return [
+    `M ${outerStart.x.toFixed(2)} ${outerStart.y.toFixed(2)}`,
+    `A ${outerR} ${outerR} 0 ${largeArc} 1 ${outerEnd.x.toFixed(2)} ${outerEnd.y.toFixed(2)}`,
+    `L ${innerEnd.x.toFixed(2)} ${innerEnd.y.toFixed(2)}`,
+    `A ${innerR} ${innerR} 0 ${largeArc} 0 ${innerStart.x.toFixed(2)} ${innerStart.y.toFixed(2)}`,
+    "Z",
+  ].join(" ");
+}
+
 function LogsContent() {
   const searchParams = useSearchParams();
   const { theme, activeVehicle, logs, updateLog, deleteLog, owner } = useApp();
@@ -139,6 +172,11 @@ function LogsContent() {
   const [filterType, setFilterType] = useState<FilterTab>("all");
   const [activeSliceIdx, setActiveSliceIdx] = useState<number | null>(null);
   const [isYearGraphOpen, setIsYearGraphOpen] = useState(false);
+  const [selectedYearMonthPrefix, setSelectedYearMonthPrefix] = useState<
+    string | null
+  >(null);
+  const [isYearExpenseOpen, setIsYearExpenseOpen] = useState(false);
+  const [selectedPieIdx, setSelectedPieIdx] = useState<number | null>(null);
 
   const [isLogsSectionOpen, setIsLogsSectionOpen] = useState(true);
   const [expandedLogIds, setExpandedLogIds] = useState<Record<string, boolean>>(
@@ -334,6 +372,52 @@ function LogsContent() {
     };
   });
 
+  const twelveMonthMileages = yearMonths
+    .map((m) => m.avgKmpl)
+    .filter((m) => m > 0);
+
+  const highest12mMileage =
+    twelveMonthMileages.length > 0 ? Math.max(...twelveMonthMileages) : null;
+  const lowest12mMileage =
+    twelveMonthMileages.length > 0 ? Math.min(...twelveMonthMileages) : null;
+
+  const getMonthlyExtremeStyle = (avgKmpl: number) => {
+    if (avgKmpl <= 0 || highest12mMileage === null || lowest12mMileage === null)
+      return undefined;
+    if (highest12mMileage === lowest12mMileage) return undefined;
+    if (avgKmpl === highest12mMileage) {
+      return enhancedTheme
+        ? {
+            color: "#34d399",
+            backgroundColor: "rgba(16, 185, 129, 0.16)",
+            padding: "2px 6px",
+            borderRadius: "8px",
+          }
+        : {
+            color: isDark ? "#6ee7b7" : "#047857",
+            backgroundColor: "rgba(16, 185, 129, 0.1)",
+            padding: "2px 6px",
+            borderRadius: "8px",
+          };
+    }
+    if (avgKmpl === lowest12mMileage) {
+      return enhancedTheme
+        ? {
+            color: "#fb7185",
+            backgroundColor: "rgba(244, 63, 94, 0.16)",
+            padding: "2px 6px",
+            borderRadius: "8px",
+          }
+        : {
+            color: isDark ? "#fda4af" : "#be123c",
+            backgroundColor: "rgba(244, 63, 94, 0.1)",
+            padding: "2px 6px",
+            borderRadius: "8px",
+          };
+    }
+    return undefined;
+  };
+
   const maxYearKmpl = Math.max(...yearMonths.map((m) => m.avgKmpl), 20);
 
   const validMileages = comboPoints
@@ -403,42 +487,6 @@ function LogsContent() {
         },${lineBottom + 6}`
       : "";
 
-  const totalSpend = vehicleLogs.reduce(
-    (sum, l) => sum + Number(l.amount || 0),
-    0,
-  );
-  const fuelSpend = vehicleLogs
-    .filter((l) => l.type === "fuel")
-    .reduce((sum, l) => sum + Number(l.amount || 0), 0);
-  const partsSpend = vehicleLogs
-    .filter((l) => l.type === "expense")
-    .reduce((sum, l) => sum + Number(l.amount || 0), 0);
-  const serviceSpend = vehicleLogs
-    .filter((l) => l.type === "service")
-    .reduce((sum, l) => sum + Number(l.amount || 0), 0);
-  const washSpend = vehicleLogs
-    .filter((l) => l.type === "wash")
-    .reduce((sum, l) => sum + Number(l.amount || 0), 0);
-
-  const activeCategoryBuckets = (
-    [
-      { type: "fuel" as const, amount: fuelSpend },
-      { type: "expense" as const, amount: partsSpend },
-      { type: "service" as const, amount: serviceSpend },
-      { type: "wash" as const, amount: washSpend },
-    ] as const
-  )
-    .filter((b) => b.amount > 0)
-    .map((b) => {
-      const exactPct = totalSpend > 0 ? (b.amount / totalSpend) * 100 : 0;
-      return {
-        ...b,
-        ...CATEGORY_THEME[b.type],
-        exactPct,
-        roundedPct: Math.round(exactPct),
-      };
-    });
-
   const splitMonths = Array.from({ length: 6 }).map((_, idx) => {
     const d = new Date(
       nowDate.getFullYear(),
@@ -469,6 +517,93 @@ function LogsContent() {
         .reduce((s, l) => s + Number(l.amount || 0), 0),
     };
   });
+
+  const sixMonthFuelSpend = splitMonths.reduce((s, m) => s + m.fuel, 0);
+  const sixMonthPartsSpend = splitMonths.reduce((s, m) => s + m.expense, 0);
+  const sixMonthServiceSpend = splitMonths.reduce((s, m) => s + m.service, 0);
+  const sixMonthWashSpend = splitMonths.reduce((s, m) => s + m.wash, 0);
+  const sixMonthTotalSpend =
+    sixMonthFuelSpend +
+    sixMonthPartsSpend +
+    sixMonthServiceSpend +
+    sixMonthWashSpend;
+
+  const activeCategoryBuckets = (
+    [
+      { type: "fuel" as const, amount: sixMonthFuelSpend },
+      { type: "expense" as const, amount: sixMonthPartsSpend },
+      { type: "service" as const, amount: sixMonthServiceSpend },
+      { type: "wash" as const, amount: sixMonthWashSpend },
+    ] as const
+  )
+    .filter((b) => b.amount > 0)
+    .map((b) => {
+      const exactPct =
+        sixMonthTotalSpend > 0 ? (b.amount / sixMonthTotalSpend) * 100 : 0;
+      return {
+        ...b,
+        ...CATEGORY_THEME[b.type],
+        exactPct,
+        roundedPct: Math.round(exactPct),
+      };
+    });
+
+  const twelveMonthPrefixes = new Set(yearMonths.map((m) => m.prefix));
+  const yearLogs = vehicleLogs.filter((l) =>
+    twelveMonthPrefixes.has(String(l.date || "").slice(0, 7)),
+  );
+  const yearTotalSpend = yearLogs.reduce(
+    (s, l) => s + Number(l.amount || 0),
+    0,
+  );
+
+  const yearPieSlices = (
+    [
+      { type: "fuel" as const },
+      { type: "expense" as const },
+      { type: "service" as const },
+      { type: "wash" as const },
+    ] as const
+  )
+    .map(({ type }) => {
+      const catLogs = yearLogs.filter((l) => l.type === type);
+      const amount = catLogs.reduce((s, l) => s + Number(l.amount || 0), 0);
+      const pct = yearTotalSpend > 0 ? (amount / yearTotalSpend) * 100 : 0;
+      return {
+        type,
+        ...CATEGORY_THEME[type],
+        color: getSliceStroke(type),
+        amount,
+        count: catLogs.length,
+        pct,
+        roundedPct: Math.round(pct),
+      };
+    })
+    .filter((s) => s.amount > 0)
+    .reduce<
+      Array<{
+        type: LogEntry["type"];
+        label: string;
+        shortLabel: string;
+        color: string;
+        amount: number;
+        count: number;
+        pct: number;
+        roundedPct: number;
+        startAngle: number;
+        endAngle: number;
+      }>
+    >((acc, slice) => {
+      const prevEnd = acc.length > 0 ? acc[acc.length - 1].endAngle : 0;
+      const sweep =
+        yearTotalSpend > 0 ? (slice.amount / yearTotalSpend) * 360 : 0;
+      acc.push({
+        ...slice,
+        startAngle: prevEnd,
+        endAngle: prevEnd + sweep,
+      });
+      return acc;
+    }, []);
 
   const maxSplitVal = Math.max(
     100,
@@ -569,6 +704,13 @@ function LogsContent() {
   const inputClass =
     "flex items-center w-full h-11 mt-1.5 px-3.5 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-input)] text-[var(--text-main)] text-[16px] sm:text-sm font-medium leading-none appearance-none focus:outline-none";
 
+  const highlightedSlice =
+    selectedPieIdx !== null ? yearPieSlices[selectedPieIdx] || null : null;
+
+  const selectedYearMonth = selectedYearMonthPrefix
+    ? yearMonths.find((m) => m.prefix === selectedYearMonthPrefix) || null
+    : null;
+
   return (
     <>
       <div className="space-y-5">
@@ -594,9 +736,11 @@ function LogsContent() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* Mileage & Fuel Combo (Last 6 Fillups) — Tap graph for hidden 12-month popup */}
           <div
-            onClick={() => setIsYearGraphOpen(true)}
+            onClick={() => {
+              setSelectedYearMonthPrefix(null);
+              setIsYearGraphOpen(true);
+            }}
             className="funky-card p-5 space-y-2.5 cursor-pointer"
           >
             <div className="flex items-center justify-between gap-2">
@@ -808,20 +952,25 @@ function LogsContent() {
             )}
           </div>
 
-          {/* At-a-Glance Multi-Line Expense Split Graph + Tap-to-Filter Chips */}
-          <div className="funky-card p-5 flex flex-col justify-between gap-3.5">
+          <div
+            onClick={() => {
+              setSelectedPieIdx(null);
+              setIsYearExpenseOpen(true);
+            }}
+            className="funky-card p-5 flex flex-col justify-between gap-3.5 cursor-pointer"
+          >
             <div className="flex items-center justify-between gap-2">
               <span className="font-black text-sm flex items-center gap-1.5">
                 <PieChart className="w-4 h-4" /> Expense Split
               </span>
               <span className="text-xs font-black tabular-nums">
-                Total: ₹{totalSpend.toLocaleString()}
+                6M: ₹{sixMonthTotalSpend.toLocaleString()}
               </span>
             </div>
 
             {activeCategoryBuckets.length === 0 ? (
               <div className="h-44 flex items-center justify-center text-xs text-[var(--text-muted)]">
-                No expenses recorded yet.
+                No expenses recorded in the last 6 months.
               </div>
             ) : (
               <div className="space-y-3">
@@ -922,7 +1071,8 @@ function LogsContent() {
                       <button
                         key={bucket.type}
                         type="button"
-                        onClick={() => {
+                        onClick={(e) => {
+                          e.stopPropagation();
                           setActiveSliceIdx((prev) =>
                             prev === idx ? null : idx,
                           );
@@ -1251,7 +1401,7 @@ function LogsContent() {
         </div>
       </div>
 
-      {/* Hidden 12-Month / Year Graph Modal */}
+      {/* 12-Month Mileage & Fuel Modal */}
       {isYearGraphOpen && (
         <div
           onClick={() => setIsYearGraphOpen(false)}
@@ -1274,7 +1424,9 @@ function LogsContent() {
                   12-Month Mileage &amp; Fuel
                 </h2>
                 <p className="text-xs text-[var(--text-muted)]">
-                  Monthly average km/l &amp; fuel volume over the past year
+                  {selectedYearMonth
+                    ? `${selectedYearMonth.label} ${selectedYearMonth.prefix.slice(0, 4)} • ${selectedYearMonth.avgKmpl > 0 ? `${selectedYearMonth.avgKmpl.toFixed(2)} km/l` : "No km/l"} • ${selectedYearMonth.liters.toFixed(1)} L`
+                    : "Tap a month bar to inspect & pop out"}
                 </p>
               </div>
               <button
@@ -1319,8 +1471,11 @@ function LogsContent() {
                 </span>
               </div>
 
-              <div className="grid grid-cols-12 gap-1.5 items-end h-36 pt-4">
+              <div className="grid grid-cols-12 gap-1 items-end h-36 pt-5 w-full">
                 {yearMonths.map((m) => {
+                  const isSelected = selectedYearMonthPrefix === m.prefix;
+                  const isDimmed =
+                    selectedYearMonthPrefix !== null && !isSelected;
                   const kmplPct =
                     m.avgKmpl > 0
                       ? Math.max(
@@ -1342,24 +1497,47 @@ function LogsContent() {
                   return (
                     <div
                       key={m.prefix}
-                      className="h-full flex flex-col items-center justify-end gap-1 min-w-0"
+                      onClick={() =>
+                        setSelectedYearMonthPrefix((prev) =>
+                          prev === m.prefix ? null : m.prefix,
+                        )
+                      }
+                      style={{
+                        transform: isSelected
+                          ? "translateY(-6px) scale(1.06)"
+                          : "translateY(0) scale(1)",
+                        opacity: isDimmed ? 0.42 : 1,
+                        transition: "transform 180ms ease, opacity 180ms ease",
+                      }}
+                      className="h-full flex flex-col items-center justify-end gap-1 min-w-0 cursor-pointer"
                     >
                       <span
-                        className={`text-[9px] font-black tabular-nums ${labelClass}`}
+                        className={`text-[7.5px] font-black tabular-nums tracking-tighter leading-none ${labelClass}`}
                       >
                         {m.avgKmpl > 0 ? m.avgKmpl.toFixed(1) : "—"}
                       </span>
                       <div className="w-full flex-1 flex items-end justify-center">
                         <div
-                          className="w-full max-w-[18px] rounded-t-md transition-all duration-300"
+                          className="w-full max-w-[16px] rounded-t-md"
                           style={{
                             height: `${kmplPct}%`,
                             backgroundColor: barColor,
-                            opacity: m.avgKmpl > 0 ? 0.92 : 0,
+                            opacity: m.avgKmpl > 0 ? 0.95 : 0,
+                            boxShadow: isSelected
+                              ? enhancedTheme
+                                ? "0 8px 16px rgba(0, 0, 0, 0.45)"
+                                : "0 6px 12px rgba(12, 38, 56, 0.22)"
+                              : "none",
                           }}
                         />
                       </div>
-                      <span className="text-[9px] font-bold text-[var(--text-muted)] truncate">
+                      <span
+                        className={`text-[8.5px] leading-none ${
+                          isSelected
+                            ? "font-black text-[var(--text-main)]"
+                            : "font-bold text-[var(--text-muted)]"
+                        }`}
+                      >
                         {m.label}
                       </span>
                     </div>
@@ -1373,40 +1551,58 @@ function LogsContent() {
                 .slice()
                 .reverse()
                 .filter((m) => m.fillupsCount > 0 || m.liters > 0)
-                .map((m) => (
-                  <div
-                    key={m.prefix}
-                    className="py-2 flex items-center justify-between gap-2"
-                  >
-                    <div className="font-extrabold">
-                      {m.label} {m.prefix.slice(0, 4)}{" "}
-                      <span
-                        className={`text-[11px] font-semibold ${
-                          enhancedTheme
-                            ? "text-indigo-600 dark:text-indigo-400"
-                            : "text-[var(--text-muted)]"
-                        }`}
-                      >
-                        ({m.fillupsCount}{" "}
-                        {m.fillupsCount === 1 ? "fillup" : "fillups"})
-                      </span>
+                .map((m) => {
+                  const isRowSelected = selectedYearMonthPrefix === m.prefix;
+                  return (
+                    <div
+                      key={m.prefix}
+                      onClick={() =>
+                        setSelectedYearMonthPrefix((prev) =>
+                          prev === m.prefix ? null : m.prefix,
+                        )
+                      }
+                      style={{
+                        transform: isRowSelected
+                          ? "translateY(-2px)"
+                          : "translateY(0)",
+                        transition:
+                          "transform 180ms ease, background-color 180ms ease",
+                      }}
+                      className={`py-2 px-2 rounded-xl flex items-center justify-between gap-2 cursor-pointer ${
+                        isRowSelected ? "bg-white/25 dark:bg-white/10" : ""
+                      }`}
+                    >
+                      <div className="font-extrabold">
+                        {m.label} {m.prefix.slice(0, 4)}{" "}
+                        <span
+                          className={`text-[11px] font-semibold ${
+                            enhancedTheme
+                              ? "text-indigo-600 dark:text-indigo-400"
+                              : "text-[var(--text-muted)]"
+                          }`}
+                        >
+                          ({m.fillupsCount}{" "}
+                          {m.fillupsCount === 1 ? "fillup" : "fillups"})
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3 tabular-nums font-black">
+                        <span className="text-[#025cbc] dark:text-[#60a5fa]">
+                          {m.liters.toFixed(1)} L
+                        </span>
+                        <span
+                          style={getMonthlyExtremeStyle(m.avgKmpl)}
+                          className={
+                            m.avgKmpl > 0 && enhancedTheme
+                              ? getHardMileageTextClass(m.avgKmpl)
+                              : ""
+                          }
+                        >
+                          {m.avgKmpl > 0 ? `${m.avgKmpl.toFixed(2)} km/l` : "—"}
+                        </span>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-3 tabular-nums font-black">
-                      <span className="text-[#025cbc] dark:text-[#60a5fa]">
-                        {m.liters.toFixed(1)} L
-                      </span>
-                      <span
-                        className={
-                          m.avgKmpl > 0 && enhancedTheme
-                            ? getHardMileageTextClass(m.avgKmpl)
-                            : ""
-                        }
-                      >
-                        {m.avgKmpl > 0 ? `${m.avgKmpl.toFixed(2)} km/l` : "—"}
-                      </span>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               {yearMonths.every(
                 (m) => m.fillupsCount === 0 && m.liters === 0,
               ) && (
@@ -1415,6 +1611,255 @@ function LogsContent() {
                 </div>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* 12-Month Expense Split Pie Chart Modal */}
+      {isYearExpenseOpen && (
+        <div
+          onClick={() => setIsYearExpenseOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="glass-modal w-full max-w-lg p-5 sm:p-6 space-y-4 max-h-[88vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-black flex items-center gap-1.5">
+                  <PieChart
+                    className={`w-4 h-4 ${
+                      enhancedTheme
+                        ? "text-indigo-500 dark:text-indigo-400"
+                        : "text-[#025cbc] dark:text-[#3898ec]"
+                    }`}
+                  />
+                  12-Month Expense Split
+                </h2>
+                <p className="text-xs text-[var(--text-muted)]">
+                  Full year category breakdown across all logged expenses
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsYearExpenseOpen(false)}
+                aria-label="Close yearly expense split"
+                className="funky-btn p-2 rounded-full bg-[var(--accent-secondary)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {yearPieSlices.length === 0 ? (
+              <div className="py-8 text-center text-xs text-[var(--text-muted)]">
+                No expenses recorded in the past 12 months.
+              </div>
+            ) : (
+              <>
+                <div
+                  style={
+                    enhancedTheme
+                      ? {
+                          backgroundImage:
+                            "linear-gradient(135deg, rgba(14, 132, 235, 0.08), rgba(99, 102, 241, 0.08))",
+                        }
+                      : undefined
+                  }
+                  className="p-4 rounded-2xl bg-[var(--accent-secondary)]/75 border border-[var(--border-color)] flex flex-col items-center gap-3"
+                >
+                  <div className="relative w-48 h-44 flex items-center justify-center">
+                    <div
+                      style={{
+                        perspective: "700px",
+                      }}
+                      className="w-44 h-44 flex items-center justify-center"
+                    >
+                      <div
+                        style={{
+                          transform: "rotateX(24deg) rotateZ(-6deg)",
+                          transformStyle: "preserve-3d",
+                          filter: enhancedTheme
+                            ? "drop-shadow(0 14px 18px rgba(0, 0, 0, 0.45))"
+                            : "drop-shadow(0 10px 14px rgba(12, 38, 56, 0.18))",
+                        }}
+                        className="w-full h-full flex items-center justify-center"
+                      >
+                        <svg
+                          viewBox="0 0 180 180"
+                          className="w-full h-full overflow-visible"
+                        >
+                          <defs>
+                            {yearPieSlices.map((slice) => (
+                              <linearGradient
+                                key={`grad-${slice.type}`}
+                                id={`pie3d-${slice.type}`}
+                                x1="15%"
+                                y1="10%"
+                                x2="85%"
+                                y2="90%"
+                              >
+                                <stop
+                                  offset="0%"
+                                  stopColor={slice.color}
+                                  stopOpacity="1"
+                                />
+                                <stop
+                                  offset="100%"
+                                  stopColor={slice.color}
+                                  stopOpacity={enhancedTheme ? "0.72" : "0.84"}
+                                />
+                              </linearGradient>
+                            ))}
+                          </defs>
+
+                          {yearPieSlices.map((slice, idx) => {
+                            const isSelected = selectedPieIdx === idx;
+                            const isDimmed =
+                              selectedPieIdx !== null && selectedPieIdx !== idx;
+                            const hasGap = yearPieSlices.length > 1;
+                            const sliceStart = hasGap
+                              ? slice.startAngle + 1.6
+                              : slice.startAngle;
+                            const sliceEnd = hasGap
+                              ? Math.max(sliceStart + 0.5, slice.endAngle - 1.6)
+                              : slice.endAngle;
+                            const midAngle =
+                              (slice.startAngle + slice.endAngle) / 2;
+                            const rad = ((midAngle - 90) * Math.PI) / 180;
+                            const popOffset = isSelected ? 6 : 0;
+                            const tx = Math.cos(rad) * popOffset;
+                            const ty = Math.sin(rad) * popOffset;
+                            const pathData = describeDonutSlicePath(
+                              90,
+                              90,
+                              isSelected ? 78 : 75,
+                              45,
+                              sliceStart,
+                              sliceEnd,
+                            );
+
+                            return (
+                              <path
+                                key={slice.type}
+                                d={pathData}
+                                fill={`url(#pie3d-${slice.type})`}
+                                stroke="none"
+                                onClick={() =>
+                                  setSelectedPieIdx((prev) =>
+                                    prev === idx ? null : idx,
+                                  )
+                                }
+                                style={{
+                                  transform: `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px)`,
+                                  opacity: isDimmed ? 0.35 : 0.98,
+                                  transition:
+                                    "transform 180ms ease, opacity 180ms ease",
+                                }}
+                                className="cursor-pointer"
+                              />
+                            );
+                          })}
+                        </svg>
+                      </div>
+                    </div>
+
+                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-6">
+                      <span className="text-[9.5px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+                        {highlightedSlice
+                          ? highlightedSlice.shortLabel
+                          : "12M Total"}
+                      </span>
+                      <span className="text-base font-black tabular-nums leading-tight mt-0.5">
+                        ₹
+                        {Math.round(
+                          highlightedSlice
+                            ? highlightedSlice.amount
+                            : yearTotalSpend,
+                        ).toLocaleString()}
+                      </span>
+                      {highlightedSlice && (
+                        <span className="text-[10px] font-extrabold text-[var(--text-muted)] tabular-nums">
+                          {highlightedSlice.roundedPct}%
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    {yearPieSlices.map((slice, idx) => {
+                      const active = selectedPieIdx === idx;
+                      return (
+                        <button
+                          key={slice.type}
+                          type="button"
+                          onClick={() =>
+                            setSelectedPieIdx((prev) =>
+                              prev === idx ? null : idx,
+                            )
+                          }
+                          style={{
+                            borderColor: active
+                              ? slice.color
+                              : "var(--border-color)",
+                          }}
+                          className={`px-2.5 py-1 rounded-full border text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition ${
+                            active
+                              ? "bg-white/30 dark:bg-white/15"
+                              : "bg-[var(--accent-secondary)]"
+                          }`}
+                        >
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: slice.color }}
+                          />
+                          <span>{slice.shortLabel}</span>
+                          <span className="tabular-nums">
+                            {slice.roundedPct}%
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="divide-y divide-[var(--border-subtle)] text-xs">
+                  {yearPieSlices.map((slice, idx) => (
+                    <div
+                      key={slice.type}
+                      onClick={() =>
+                        setSelectedPieIdx((prev) => (prev === idx ? null : idx))
+                      }
+                      className="py-2.5 flex items-center justify-between gap-2 cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-3 h-3 rounded-full shrink-0"
+                          style={{ backgroundColor: slice.color }}
+                        />
+                        <div className="font-extrabold truncate">
+                          {slice.label}{" "}
+                          <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+                            ({slice.count}{" "}
+                            {slice.count === 1 ? "entry" : "entries"})
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-3 tabular-nums font-black shrink-0">
+                        <span
+                          style={{ color: getReadableTextColor(slice.type) }}
+                        >
+                          {slice.roundedPct}%
+                        </span>
+                        <span>
+                          ₹{Math.round(slice.amount).toLocaleString()}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

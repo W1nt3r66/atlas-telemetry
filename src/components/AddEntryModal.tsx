@@ -153,6 +153,9 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
       .map((l) => Number(l.odo_reading || 0)),
   );
 
+  const odoPlaceholder =
+    latestOdo > 0 ? `Last: ${latestOdo.toLocaleString()} km` : "Odometer km";
+
   const numericOdo = odoReading ? Number(odoReading) : null;
   const isOdoLowerThanLast =
     numericOdo !== null && latestOdo > 0 && numericOdo < latestOdo;
@@ -417,21 +420,15 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
                   />
                 </div>
                 <div className="min-w-0">
-                  <label className="block text-xs font-bold truncate">
+                  <label className="block text-xs font-bold">
                     Odometer (km)
-                    {latestOdo > 0 && (
-                      <span className={lastOdoHintClass}>
-                        {" "}
-                        • Last: {latestOdo.toLocaleString()}
-                      </span>
-                    )}
                   </label>
                   <input
                     type="number"
                     inputMode="numeric"
                     min="0"
                     required
-                    placeholder="Odometer km"
+                    placeholder={odoPlaceholder}
                     value={odoReading}
                     onWheel={(e) => e.currentTarget.blur()}
                     onChange={(e) =>
@@ -528,20 +525,14 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
                   entryType === "expense" ? "min-w-0" : "col-span-2 min-w-0"
                 }
               >
-                <label className="block text-xs font-bold truncate">
+                <label className="block text-xs font-bold">
                   Odometer (optional)
-                  {latestOdo > 0 && (
-                    <span className={lastOdoHintClass}>
-                      {" "}
-                      • Last: {latestOdo.toLocaleString()}
-                    </span>
-                  )}
                 </label>
                 <input
                   type="number"
                   inputMode="numeric"
                   min="0"
-                  placeholder="Odometer km"
+                  placeholder={odoPlaceholder}
                   value={odoReading}
                   onWheel={(e) => e.currentTarget.blur()}
                   onChange={(e) =>
