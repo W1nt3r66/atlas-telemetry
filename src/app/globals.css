@@ -9,29 +9,29 @@
     #dfecf6 50%,
     #cde0ef 100%
   );
-  --bg-card: rgba(255, 255, 255, 0.11);
-  --bg-card-hover: rgba(255, 255, 255, 0.2);
-  --bg-popover: rgba(246, 251, 255, 0.88);
-  --bg-input: rgba(255, 255, 255, 0.16);
+  --bg-card: rgba(255, 255, 255, 0.72);
+  --bg-card-hover: rgba(255, 255, 255, 0.84);
+  --bg-popover: rgba(246, 251, 255, 0.94);
+  --bg-input: rgba(255, 255, 255, 0.78);
   --text-main: #0c2638;
   --text-muted: #3b586d;
   --team-accent: #0e84eb;
   --team-secondary: #025cbc;
   --accent-primary: linear-gradient(
     135deg,
-    rgba(14, 132, 235, 0.56) 0%,
-    rgba(2, 92, 188, 0.68) 100%
+    rgba(14, 132, 235, 0.86) 0%,
+    rgba(2, 92, 188, 0.94) 100%
   );
-  --accent-secondary: rgba(255, 255, 255, 0.14);
-  --border-color: rgba(255, 255, 255, 0.58);
+  --accent-secondary: rgba(255, 255, 255, 0.56);
+  --border-color: rgba(255, 255, 255, 0.75);
   --border-subtle: rgba(12, 38, 56, 0.12);
   --shadow-glass:
-    0 10px 28px -8px rgba(12, 38, 56, 0.1),
-    inset 0 1.5px 1.5px 0 rgba(255, 255, 255, 0.78),
-    inset 0 -1px 1px 0 rgba(255, 255, 255, 0.22);
+    0 10px 28px -8px rgba(12, 38, 56, 0.12),
+    inset 0 1.5px 1.5px 0 rgba(255, 255, 255, 0.85),
+    inset 0 -1px 1px 0 rgba(255, 255, 255, 0.35);
   --shadow-btn:
-    0 6px 16px -4px rgba(12, 38, 56, 0.1),
-    inset 0 1.5px 1px 0 rgba(255, 255, 255, 0.8);
+    0 6px 16px -4px rgba(12, 38, 56, 0.12),
+    inset 0 1.5px 1px 0 rgba(255, 255, 255, 0.85);
   --shadow-primary:
     0 8px 22px -6px rgba(2, 92, 188, 0.36),
     inset 0 1.5px 1.5px 0 rgba(255, 255, 255, 0.78),
@@ -46,28 +46,28 @@ html.dark {
     #0d1924 52%,
     #070e15 100%
   );
-  --bg-card: rgba(22, 40, 56, 0.2);
-  --bg-card-hover: rgba(30, 52, 72, 0.32);
-  --bg-popover: rgba(14, 28, 40, 0.88);
-  --bg-input: rgba(14, 27, 38, 0.26);
+  --bg-card: rgba(15, 29, 44, 0.78);
+  --bg-card-hover: rgba(22, 41, 61, 0.88);
+  --bg-popover: rgba(14, 28, 40, 0.94);
+  --bg-input: rgba(14, 27, 38, 0.76);
   --text-main: #f0f6fc;
   --text-muted: #9eb6ca;
   --team-accent: #3898ec;
   --team-secondary: #1c6cbc;
   --accent-primary: linear-gradient(
     135deg,
-    rgba(56, 152, 236, 0.36) 0%,
-    rgba(28, 108, 188, 0.46) 100%
+    rgba(56, 152, 236, 0.78) 0%,
+    rgba(28, 108, 188, 0.88) 100%
   );
-  --accent-secondary: rgba(255, 255, 255, 0.06);
+  --accent-secondary: rgba(255, 255, 255, 0.11);
   --border-color: rgba(255, 255, 255, 0.18);
   --border-subtle: rgba(255, 255, 255, 0.1);
   --shadow-glass:
-    0 14px 36px -8px rgba(0, 0, 0, 0.4),
+    0 14px 36px -8px rgba(0, 0, 0, 0.45),
     inset 0 1.5px 1.5px 0 rgba(255, 255, 255, 0.24),
     inset 0 -1px 1px 0 rgba(255, 255, 255, 0.06);
   --shadow-btn:
-    0 6px 18px -4px rgba(0, 0, 0, 0.3),
+    0 6px 18px -4px rgba(0, 0, 0, 0.32),
     inset 0 1.5px 1px 0 rgba(255, 255, 255, 0.26);
   --shadow-primary:
     0 8px 24px -6px rgba(10, 45, 80, 0.45),
@@ -85,8 +85,8 @@ html[data-f1-team="ferrari"] {
   --team-shade-4: #ffd60a;
   --accent-primary: linear-gradient(
     135deg,
-    rgba(220, 0, 0, 0.82) 0%,
-    rgba(155, 0, 0, 0.9) 100%
+    rgba(220, 0, 0, 0.86) 0%,
+    rgba(155, 0, 0, 0.94) 100%
   );
   --shadow-primary:
     0 8px 22px -6px rgba(220, 0, 0, 0.42),
@@ -103,8 +103,8 @@ html[data-f1-team="mercedes"] {
   --team-shade-4: #38bdf8;
   --accent-primary: linear-gradient(
     135deg,
-    rgba(0, 210, 190, 0.78) 0%,
-    rgba(13, 148, 136, 0.88) 100%
+    rgba(0, 210, 190, 0.82) 0%,
+    rgba(13, 148, 136, 0.92) 100%
   );
   --shadow-primary:
     0 8px 22px -6px rgba(0, 210, 190, 0.4),
@@ -121,8 +121,8 @@ html[data-f1-team="redbull"] {
   --team-shade-4: #1d4ed8;
   --accent-primary: linear-gradient(
     135deg,
-    rgba(30, 65, 255, 0.84) 0%,
-    rgba(18, 30, 130, 0.92) 100%
+    rgba(30, 65, 255, 0.88) 0%,
+    rgba(18, 30, 130, 0.95) 100%
   );
   --shadow-primary:
     0 8px 22px -6px rgba(30, 65, 255, 0.44),
@@ -139,8 +139,8 @@ html[data-f1-team="mclaren"] {
   --team-shade-4: #fbbf24;
   --accent-primary: linear-gradient(
     135deg,
-    rgba(255, 128, 0, 0.86) 0%,
-    rgba(215, 85, 0, 0.92) 100%
+    rgba(255, 128, 0, 0.88) 0%,
+    rgba(215, 85, 0, 0.94) 100%
   );
   --shadow-primary:
     0 8px 22px -6px rgba(255, 128, 0, 0.44),
@@ -157,8 +157,8 @@ html[data-f1-team="astonmartin"] {
   --team-shade-4: #6ee7b7;
   --accent-primary: linear-gradient(
     135deg,
-    rgba(0, 111, 98, 0.86) 0%,
-    rgba(4, 76, 66, 0.94) 100%
+    rgba(0, 111, 98, 0.88) 0%,
+    rgba(4, 76, 66, 0.95) 100%
   );
   --shadow-primary:
     0 8px 22px -6px rgba(0, 111, 98, 0.44),
@@ -261,8 +261,9 @@ body {
 
 .funky-card {
   background: var(--bg-card);
-  backdrop-filter: blur(11px) saturate(165%);
-  -webkit-backdrop-filter: blur(11px) saturate(165%);
+  backdrop-filter: blur(16px) saturate(170%);
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
+  transform: translateZ(0);
   border: 1px solid var(--border-color);
   border-radius: 1.75rem;
   box-shadow: var(--shadow-glass);
@@ -278,8 +279,9 @@ body {
 }
 
 .funky-btn {
-  backdrop-filter: blur(11px) saturate(170%);
-  -webkit-backdrop-filter: blur(11px) saturate(170%);
+  backdrop-filter: blur(14px) saturate(175%);
+  -webkit-backdrop-filter: blur(14px) saturate(175%);
+  transform: translateZ(0);
   border: 1px solid var(--border-color);
   box-shadow: var(--shadow-btn);
   transition:
@@ -293,8 +295,9 @@ body {
   background: var(--accent-primary);
   color: #ffffff;
   text-shadow: 0 1px 2px rgba(2, 46, 94, 0.32);
-  backdrop-filter: blur(14px) saturate(210%);
-  -webkit-backdrop-filter: blur(14px) saturate(210%);
+  backdrop-filter: blur(16px) saturate(200%);
+  -webkit-backdrop-filter: blur(16px) saturate(200%);
+  transform: translateZ(0);
   border: 1px solid rgba(255, 255, 255, 0.58);
   box-shadow: var(--shadow-primary);
   transition:
@@ -318,6 +321,7 @@ body {
   background: var(--bg-popover);
   backdrop-filter: blur(24px) saturate(195%);
   -webkit-backdrop-filter: blur(24px) saturate(195%);
+  transform: translateZ(0);
   border: 1px solid var(--border-color);
   border-radius: 1.75rem;
   box-shadow:
@@ -329,6 +333,7 @@ body {
   background: var(--bg-popover);
   backdrop-filter: blur(24px) saturate(195%);
   -webkit-backdrop-filter: blur(24px) saturate(195%);
+  transform: translateZ(0);
   border: 1px solid var(--border-color);
   border-radius: 1.5rem;
   box-shadow:
