@@ -26,6 +26,8 @@ import {
   Cloud,
   CloudRain,
   Sun,
+  Fingerprint,
+  KeyRound,
 } from "lucide-react";
 
 const TELEMETRY_DOT: Record<LogEntry["type"], string> = {
@@ -244,6 +246,9 @@ export default function DashboardPage() {
   const {
     user,
     signInWithGoogle,
+    signInWithPassword,
+    signInWithSyncId,
+    signInWithPasskey,
     vehicles,
     activeVehicle,
     setActiveVehicleId,
@@ -255,6 +260,11 @@ export default function DashboardPage() {
   } = useApp();
   const { enhancedTheme } = useDashboardTheme();
   const liveWeather = useLiveWashWeather();
+
+  const [loginIdentifier, setLoginIdentifier] = useState("");
+  const [loginSecret, setLoginSecret] = useState("");
+  const [authError, setAuthError] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
 
   const [quickModalType, setQuickModalType] = useState<
     "wash" | "service" | null
@@ -666,6 +676,9 @@ export default function DashboardPage() {
   const inputClass =
     "flex items-center w-full h-11 mt-1.5 px-3.5 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-input)] text-[var(--text-main)] text-[16px] sm:text-sm font-medium leading-none appearance-none focus:outline-none";
 
+  const authInputClass =
+    "flex items-center w-full h-11 px-3.5 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-input)] text-[var(--text-main)] text-[16px] sm:text-sm font-medium leading-none appearance-none focus:outline-none";
+
   return (
     <div className="w-full max-w-full overflow-hidden">
       <div
@@ -736,7 +749,7 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* 1. Hero Tile: Car Details */}
+        {/* 1. Hero Tile: Car Details / Multi-Method Sign-In */}
         {!user ? (
           <div
             style={
@@ -747,38 +760,107 @@ export default function DashboardPage() {
                   }
                 : undefined
             }
-            className="funky-card p-5 sm:p-6 relative overflow-hidden max-w-full"
+            className="funky-card p-5 sm:p-6 relative overflow-hidden max-w-full space-y-4"
           >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="space-y-1.5 min-w-0">
-                <div
-                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-extrabold border ${
-                    enhancedTheme
-                      ? "bg-[#0e84eb]/12 border-[#0e84eb]/30 text-[#025cbc] dark:text-[#60a5fa]"
-                      : "bg-[var(--accent-secondary)] border-[var(--border-color)]"
-                  }`}
-                >
-                  <Sparkles className="w-3 h-3 shrink-0" />
-                  <span>GARAGE &amp; TELEMETRY</span>
-                </div>
-                <h1 className="text-2xl sm:text-3xl font-black tracking-tight leading-tight">
-                  Atlas Telemetry
-                </h1>
-                <p className="text-xs font-semibold text-[var(--text-muted)] leading-relaxed">
-                  Sign in or create an account to shift out of neutral and check
-                  your car&apos;s diagnostics.
-                </p>
+            <div className="space-y-1.5 min-w-0">
+              <div
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-extrabold border ${
+                  enhancedTheme
+                    ? "bg-[#0e84eb]/12 border-[#0e84eb]/30 text-[#025cbc] dark:text-[#60a5fa]"
+                    : "bg-[var(--accent-secondary)] border-[var(--border-color)]"
+                }`}
+              >
+                <Sparkles className="w-3 h-3 shrink-0" />
+                <span>GARAGE &amp; TELEMETRY</span>
               </div>
+              <h1 className="text-2xl sm:text-3xl font-black tracking-tight leading-tight">
+                Atlas Telemetry
+              </h1>
+              <p className="text-xs font-semibold text-[var(--text-muted)] leading-relaxed">
+                Sign in with Google, Face ID Passkey, Email, or your Atlas Sync
+                ID to access your synced garage.
+              </p>
+            </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={signInWithGoogle}
-                className="funky-btn-primary px-4 py-2.5 rounded-full font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer shrink-0 self-start sm:self-center"
+                className="funky-btn-primary px-4 py-2.5 rounded-full font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <LogIn className="w-3.5 h-3.5" />
-                <span>Sign in with Google</span>
+                <span>Continue with Google</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={authBusy}
+                onClick={async () => {
+                  setAuthError("");
+                  setAuthBusy(true);
+                  const res = await signInWithPasskey();
+                  setAuthBusy(false);
+                  if (res.error) setAuthError(res.error);
+                }}
+                className="funky-btn px-4 py-2.5 rounded-full bg-[var(--accent-secondary)] font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Fingerprint className="w-3.5 h-3.5" />
+                <span>
+                  {authBusy ? "Checking..." : "Sign in with Passkey"}
+                </span>
               </button>
             </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setAuthError("");
+                setAuthBusy(true);
+                const idVal = loginIdentifier.trim();
+                const res = idVal.includes("@")
+                  ? await signInWithPassword(idVal, loginSecret)
+                  : await signInWithSyncId(idVal, loginSecret);
+                setAuthBusy(false);
+                if (res.error) setAuthError(res.error);
+              }}
+              className="pt-3 border-t border-[var(--border-subtle)] space-y-2.5"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input
+                  type="text"
+                  required
+                  value={loginIdentifier}
+                  onChange={(e) => setLoginIdentifier(e.target.value)}
+                  placeholder="Atlas Sync ID (ATL-XXXXXX) or Email"
+                  className={authInputClass}
+                />
+                <input
+                  type="password"
+                  required
+                  value={loginSecret}
+                  onChange={(e) => setLoginSecret(e.target.value)}
+                  placeholder="PIN or Password"
+                  className={authInputClass}
+                />
+              </div>
+
+              {authError && (
+                <p className="text-xs font-bold text-red-500">{authError}</p>
+              )}
+
+              <button
+                type="submit"
+                disabled={authBusy}
+                className="funky-btn w-full py-2.5 rounded-full bg-[var(--accent-secondary)] font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>
+                  {authBusy
+                    ? "Signing in..."
+                    : "Sign in with Sync ID / Email & PIN"}
+                </span>
+              </button>
+            </form>
           </div>
         ) : (
           <div
