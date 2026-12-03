@@ -19,83 +19,128 @@ export interface WashScheduleResult {
   source: "gps-weather" | "seasonal-fallback";
 }
 
-const WEATHER_CACHE_KEY = "atlas_live_wash_weather_v1";
+const WEATHER_CACHE_KEY = "atlas_live_wash_weather_v2";
 const WEATHER_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+
+function getMonthlyWashBaseline(month: number): {
+  baseDays: number;
+  seasonName: string;
+  rustTip: string;
+} {
+  // Peak Monsoon (Jul, Aug, Sep)
+  if (month >= 7 && month <= 9) {
+    return {
+      baseDays: 21,
+      seasonName: "Monsoon",
+      rustTip:
+        "3-week monsoon cycle avoids trapping wash water in humid seams while clearing NH16 mud.",
+    };
+  }
+
+  // Shoulder Monsoon (Jun, Oct)
+  if (month === 6 || month === 10) {
+    return {
+      baseDays: 25,
+      seasonName: month === 6 ? "Pre-Monsoon" : "Post-Monsoon",
+      rustTip:
+        "Flush wheel arches and underbody silt thoroughly; dry door sills to prevent moisture trapping.",
+    };
+  }
+
+  // Spring & Kalboishakhi Squalls (Mar, Apr, May)
+  if (month >= 3 && month <= 5) {
+    return {
+      baseDays: 28,
+      seasonName: "Summer",
+      rustTip:
+        "Warm air dries seams quickly—rinse off squall mud and traffic soot monthly.",
+    };
+  }
+
+  // Dry Winter (Nov, Dec, Jan, Feb)
+  return {
+    baseDays: 30,
+    seasonName: "Winter",
+    rustTip:
+      "Low winter humidity lets crevices air-dry fast; use a dry microfiber duster for NH16 dust.",
+  };
+}
 
 export function getTamlukWashIntervalDays(
   date = new Date(),
   weather?: WashWeatherSnapshot | null,
 ): WashScheduleResult {
+  const month = date.getMonth() + 1;
+  const { baseDays, seasonName, rustTip } = getMonthlyWashBaseline(month);
+
   if (weather && !Number.isNaN(weather.humidityPct)) {
-    const isRainingNow = (weather.precipitationMm || 0) >= 0.3;
-    const isRainExpected = (weather.upcomingRainMm || 0) >= 4;
+    const isRainingNow = (weather.precipitationMm || 0) >= 0.5;
+    const isHeavyRainExpected = (weather.upcomingRainMm || 0) >= 5;
 
-    if (isRainingNow || isRainExpected) {
+    if (isRainingNow || isHeavyRainExpected) {
+      const adjusted = Math.max(14, baseDays - 3);
       return {
-        intervalDays: 16,
-        seasonLabel: `Live Rain (${Math.round(weather.temperatureC)}°C)`,
+        intervalDays: adjusted,
+        seasonLabel: `Rain • ${adjusted}d cycle`,
         rustTip:
-          "Rain or wet roads detected nearby—skip full wash during downpours and rinse wheel arches/sills once clear.",
+          "Rain detected—skip washing during downpours and rinse wheel arches once roads dry.",
         source: "gps-weather",
       };
     }
 
-    if (weather.humidityPct >= 80) {
+    // Gentle +4d dry-winter stretch only when air is genuinely dry (< 60% RH) in Nov–Feb
+    const isDryWinter = month >= 11 || month <= 2;
+    if (
+      isDryWinter &&
+      weather.humidityPct < 60 &&
+      (weather.precipitationMm || 0) === 0
+    ) {
+      const adjusted = baseDays + 4;
       return {
-        intervalDays: 21,
-        seasonLabel: `Humid ${Math.round(weather.humidityPct)}%`,
-        rustTip:
-          "High local humidity—keep washes to ~3 weeks and dry door sills & wheel arches thoroughly.",
-        source: "gps-weather",
-      };
-    }
-
-    if (weather.humidityPct <= 45 && (weather.precipitationMm || 0) === 0) {
-      return {
-        intervalDays: 25,
-        seasonLabel: `Dry ${Math.round(weather.humidityPct)}% RH`,
-        rustTip:
-          "Dry air & low moisture—use a gentle dry microfiber duster for road dust before doing a full water wash.",
+        intervalDays: adjusted,
+        seasonLabel: `Dry ${Math.round(weather.humidityPct)}% • ${adjusted}d`,
+        rustTip,
         source: "gps-weather",
       };
     }
 
     return {
-      intervalDays: 30,
-      seasonLabel: `Clear ${Math.round(weather.temperatureC)}°C`,
-      rustTip:
-        "Moderate local conditions—stick to a ~30-day wash cadence and park out of direct sun when possible.",
+      intervalDays: baseDays,
+      seasonLabel: `${seasonName} • ${baseDays}d`,
+      rustTip,
       source: "gps-weather",
     };
   }
 
-  const month = date.getMonth() + 1;
-
-  if (month >= 6 && month <= 9) {
-    return {
-      intervalDays: 21,
-      seasonLabel: "Monsoon (Coastal Humid)",
-      rustTip:
-        "Avoid frequent washes; dry door sills & wheel arches after rain to stop rust.",
-      source: "seasonal-fallback",
-    };
-  }
-  if (month >= 11 || month <= 2) {
-    return {
-      intervalDays: 25,
-      seasonLabel: "Winter Dry",
-      rustTip:
-        "Use a dry microfiber duster for NH116 highway dust instead of water.",
-      source: "seasonal-fallback",
-    };
-  }
   return {
-    intervalDays: 30,
-    seasonLabel: "Summer Sea-Breeze",
-    rustTip:
-      "High coastal humidity—keep washes to once a month and park under shade.",
+    intervalDays: baseDays,
+    seasonLabel: `${seasonName} • ${baseDays}d`,
+    rustTip,
     source: "seasonal-fallback",
   };
+}
+
+function parseLocalMidnight(dateInput?: string | Date | null): Date {
+  if (dateInput instanceof Date && !Number.isNaN(dateInput.getTime())) {
+    return new Date(
+      dateInput.getFullYear(),
+      dateInput.getMonth(),
+      dateInput.getDate(),
+    );
+  }
+  if (typeof dateInput === "string" && dateInput.trim()) {
+    const datePart = dateInput.trim().slice(0, 10);
+    const parsed = new Date(`${datePart}T00:00:00`);
+    if (!Number.isNaN(parsed.getTime())) {
+      return new Date(
+        parsed.getFullYear(),
+        parsed.getMonth(),
+        parsed.getDate(),
+      );
+    }
+  }
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
 }
 
 function readCachedWeather(): WashWeatherSnapshot | null {
@@ -219,23 +264,31 @@ export function calculateMaintenanceStatus(
   currentOdo: number,
   liveWeather?: WashWeatherSnapshot | null,
 ) {
-  const today = new Date();
+  const now = new Date();
+  const todayMidnight = parseLocalMidnight(now);
   const effectiveWeather = liveWeather ?? readCachedWeather();
 
-  const lastWash = new Date(vehicle?.last_wash_date || today);
+  const lastWashMidnight = parseLocalMidnight(vehicle?.last_wash_date || now);
   const { intervalDays, seasonLabel, rustTip, source } =
-    getTamlukWashIntervalDays(today, effectiveWeather);
+    getTamlukWashIntervalDays(now, effectiveWeather);
+
   const daysSinceWash = Math.max(
     0,
-    Math.floor((today.getTime() - lastWash.getTime()) / (1000 * 3600 * 24)),
+    Math.round(
+      (todayMidnight.getTime() - lastWashMidnight.getTime()) /
+        (1000 * 3600 * 24),
+    ),
   );
-  const washDaysLeft = intervalDays - daysSinceWash;
+  const washDaysLeft = Math.max(0, intervalDays - daysSinceWash);
 
-  const lastServiceDate = new Date(vehicle?.last_service_date || today);
+  const lastServiceMidnight = parseLocalMidnight(
+    vehicle?.last_service_date || now,
+  );
   const daysSinceService = Math.max(
     0,
-    Math.floor(
-      (today.getTime() - lastServiceDate.getTime()) / (1000 * 3600 * 24),
+    Math.round(
+      (todayMidnight.getTime() - lastServiceMidnight.getTime()) /
+        (1000 * 3600 * 24),
     ),
   );
   const serviceDaysLeft =
@@ -256,7 +309,7 @@ export function calculateMaintenanceStatus(
     washScheduleSource: source,
     serviceDaysLeft,
     serviceKmLeft,
-    isWashDue: washDaysLeft <= 3,
+    isWashDue: washDaysLeft <= 2,
     isServiceDue: serviceDaysLeft <= 15 || serviceKmLeft <= 500,
   };
 }

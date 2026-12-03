@@ -41,6 +41,10 @@ export interface Vehicle {
   last_service_odo: number;
   last_service_date: string;
   last_wash_date: string;
+  oil_interval_months?: number;
+  oil_interval_km?: number;
+  last_oil_date?: string;
+  last_oil_odo?: number;
   insurance_expiry?: string;
   puc_expiry?: string;
   rc_expiry?: string;
@@ -294,6 +298,9 @@ function parseMotorlyGarageData(raw: any, fallbackEmail?: string) {
     const resolvedAvatar = normalizeAvatarKey(v.avatar, vehicleId);
     saveVehicleAvatar(vehicleId, resolvedAvatar);
 
+    const lastServiceOdo = Number(v.last_service_odo ?? v.initial_odo ?? 0);
+    const lastServiceDate = v.last_service_date || today;
+
     return {
       id: vehicleId,
       name: displayName,
@@ -309,9 +316,13 @@ function parseMotorlyGarageData(raw: any, fallbackEmail?: string) {
         v.serviceInterval ?? v.service_interval_km ?? 10000,
       ),
       service_interval_days: Number(v.service_interval_days ?? 365),
-      last_service_odo: Number(v.last_service_odo ?? v.initial_odo ?? 0),
-      last_service_date: v.last_service_date || today,
+      last_service_odo: lastServiceOdo,
+      last_service_date: lastServiceDate,
       last_wash_date: v.last_wash_date || today,
+      oil_interval_months: Number(v.oil_interval_months ?? 6),
+      oil_interval_km: Number(v.oil_interval_km ?? 5000),
+      last_oil_date: v.last_oil_date || lastServiceDate,
+      last_oil_odo: Number(v.last_oil_odo ?? lastServiceOdo),
       insurance_expiry: v.insurance_expiry || "",
       puc_expiry: v.puc_expiry || "",
       rc_expiry: v.rc_expiry || "",
@@ -517,6 +528,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           last_service_odo: v.last_service_odo,
           last_service_date: v.last_service_date,
           last_wash_date: v.last_wash_date,
+          oil_interval_months: v.oil_interval_months ?? 6,
+          oil_interval_km: v.oil_interval_km ?? 5000,
+          last_oil_date: v.last_oil_date || v.last_service_date,
+          last_oil_odo: v.last_oil_odo ?? v.last_service_odo,
           insurance_expiry: v.insurance_expiry || "",
           puc_expiry: v.puc_expiry || "",
           rc_expiry: v.rc_expiry || "",
@@ -799,6 +814,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setLogs(updatedLogs);
     localStorage.setItem("atlas_logs", JSON.stringify(updatedLogs));
 
+    const isOilEntry =
+      entry.type === "service" &&
+      /oil/i.test(`${entry.category} ${entry.notes || ""}`);
+
     let updatedVehicles = vehicles;
     if (entry.type === "wash" || entry.type === "service") {
       updatedVehicles = vehicles.map((v) => {
@@ -811,6 +830,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 last_service_date: entry.date,
                 ...(entry.odo_reading
                   ? { last_service_odo: entry.odo_reading }
+                  : {}),
+                ...(isOilEntry
+                  ? {
+                      last_oil_date: entry.date,
+                      ...(entry.odo_reading
+                        ? { last_oil_odo: entry.odo_reading }
+                        : {}),
+                    }
                   : {}),
               }
             : {}),
@@ -858,6 +885,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ...v,
       id,
       avatar: resolvedAvatar,
+      oil_interval_months: v.oil_interval_months ?? 6,
+      oil_interval_km: v.oil_interval_km ?? 5000,
+      last_oil_date: v.last_oil_date || v.last_service_date,
+      last_oil_odo: v.last_oil_odo ?? v.last_service_odo,
     };
     const updated = [...vehicles, newVehicle];
     setVehicles(updated);

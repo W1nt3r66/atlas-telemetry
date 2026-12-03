@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useMemo } from "react";
-import { useApp, LogEntry } from "@/context/AppContext";
+import { useApp, LogEntry, Vehicle } from "@/context/AppContext";
 import {
   calculateMaintenanceStatus,
   useLiveWashWeather,
@@ -143,6 +143,102 @@ function getRenewalCountdown(dateStr?: string) {
   };
 }
 
+function getEngineOilStatus(vehicle: Vehicle, currentOdo: number) {
+  const intervalMonths = Math.max(1, Number(vehicle.oil_interval_months ?? 6));
+  const intervalKm = Math.max(100, Number(vehicle.oil_interval_km ?? 5000));
+
+  const baseDateStr = vehicle.last_oil_date || vehicle.last_service_date;
+  const baseOdo = Number(
+    vehicle.last_oil_odo ?? vehicle.last_service_odo ?? vehicle.initial_odo ?? 0,
+  );
+
+  const targetOdo = baseOdo + intervalKm;
+  const kmLeft = Math.max(0, targetOdo - currentOdo);
+  const kmOverdue = Math.max(0, currentOdo - targetOdo);
+  const isKmDue = currentOdo >= targetOdo && targetOdo > 0;
+
+  let daysLeft: number | null = null;
+  let dueDateFormatted: string | null = null;
+  let isTimeDue = false;
+
+  if (baseDateStr) {
+    const start = new Date(`${baseDateStr}T00:00:00`);
+    if (!Number.isNaN(start.getTime())) {
+      const dueDate = new Date(start);
+      dueDate.setMonth(dueDate.getMonth() + intervalMonths);
+
+      const now = new Date();
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      daysLeft = Math.ceil(
+        (dueDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24),
+      );
+      dueDateFormatted = dueDate.toLocaleDateString("en-IN", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      });
+      isTimeDue = daysLeft <= 0;
+    }
+  }
+
+  const isDue = isTimeDue || isKmDue;
+  const isUrgent =
+    !isDue && ((daysLeft !== null && daysLeft <= 15) || kmLeft <= 500);
+  const isWarning =
+    !isDue &&
+    !isUrgent &&
+    ((daysLeft !== null && daysLeft <= 30) || kmLeft <= 1000);
+
+  const timeProgress =
+    daysLeft !== null
+      ? Math.min(1, Math.max(0, 1 - daysLeft / (intervalMonths * 30.4)))
+      : 0;
+  const kmProgress = Math.min(1, Math.max(0, 1 - kmLeft / intervalKm));
+  const timeComesFirst = daysLeft !== null && timeProgress >= kmProgress;
+
+  let statusLabel: string;
+  if (isDue) {
+    if (isTimeDue && daysLeft !== null && daysLeft < 0) {
+      statusLabel = `Overdue ${Math.abs(daysLeft)}d`;
+    } else if (isKmDue && kmOverdue > 0) {
+      statusLabel = `Overdue ${kmOverdue.toLocaleString()} km`;
+    } else {
+      statusLabel = "Due Now";
+    }
+  } else if (timeComesFirst && daysLeft !== null) {
+    statusLabel = `${daysLeft}d left`;
+  } else {
+    statusLabel = `${kmLeft.toLocaleString()} km left`;
+  }
+
+  const subtitle = `${intervalMonths}m / ${intervalKm.toLocaleString()} km • ${
+    daysLeft !== null
+      ? `${Math.max(0, daysLeft)}d`
+      : dueDateFormatted || "Set date"
+  } or ${kmLeft.toLocaleString()} km left`;
+
+  const tone = isDue
+    ? ("danger" as const)
+    : isUrgent
+      ? ("urgent" as const)
+      : isWarning
+        ? ("warning" as const)
+        : ("ok" as const);
+
+  return {
+    statusLabel,
+    subtitle,
+    tone,
+    intervalMonths,
+    intervalKm,
+    baseDateStr: baseDateStr || getLocalDateString(0),
+    baseOdo,
+    targetOdo,
+    kmLeft,
+    daysLeft,
+  };
+}
+
 export default function DashboardPage() {
   const router = useRouter();
   const {
@@ -151,6 +247,7 @@ export default function DashboardPage() {
     vehicles,
     activeVehicle,
     setActiveVehicleId,
+    updateVehicle,
     logs,
     addLog,
     deleteLog,
@@ -168,6 +265,13 @@ export default function DashboardPage() {
   const [quickAmount, setQuickAmount] = useState<string>("");
   const [quickOdo, setQuickOdo] = useState<string>("");
   const [quickBusy, setQuickBusy] = useState(false);
+
+  const [isOilModalOpen, setIsOilModalOpen] = useState(false);
+  const [oilLastDateInput, setOilLastDateInput] = useState("");
+  const [oilLastOdoInput, setOilLastOdoInput] = useState("");
+  const [oilTodayOdoInput, setOilTodayOdoInput] = useState("");
+  const [oilCostInput, setOilCostInput] = useState("");
+  const [oilBusy, setOilBusy] = useState(false);
 
   const [greeting, setGreeting] = useState("Welcome back");
   const [logsExpanded, setLogsExpanded] = useState(false);
@@ -344,6 +448,10 @@ export default function DashboardPage() {
     },
   ];
 
+  const engineOilStatus = activeVehicle
+    ? getEngineOilStatus(activeVehicle, latestOdo)
+    : null;
+
   const hasExpiredRenewal = renewalItems.some((r) => r.info?.tone === "danger");
   const hasUrgentRenewal = renewalItems.some(
     (r) => r.info?.tone === "urgent" || r.info?.tone === "danger",
@@ -484,6 +592,59 @@ export default function DashboardPage() {
     setQuickModalType(null);
   };
 
+  const openEngineOilModal = () => {
+    if (!activeVehicle || !engineOilStatus) return;
+    setOilLastDateInput(engineOilStatus.baseDateStr);
+    setOilLastOdoInput(
+      engineOilStatus.baseOdo > 0 ? String(engineOilStatus.baseOdo) : "",
+    );
+    setOilTodayOdoInput(latestOdo > 0 ? String(latestOdo) : "");
+    setOilCostInput("");
+    setIsOilModalOpen(true);
+  };
+
+  const handleLogOilChangeToday = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeVehicle || oilBusy) return;
+    setOilBusy(true);
+
+    const todayStr = getLocalDateString(0);
+    const parsedTodayOdo = oilTodayOdoInput
+      ? Math.max(0, Number(oilTodayOdoInput))
+      : latestOdo;
+    const parsedCost = oilCostInput ? Math.max(0, Number(oilCostInput)) : 0;
+
+    updateVehicle(activeVehicle.id, {
+      last_oil_date: todayStr,
+      last_oil_odo: parsedTodayOdo,
+    });
+
+    await addLog({
+      vehicle_id: activeVehicle.id,
+      type: "service",
+      date: todayStr,
+      created_at: new Date().toISOString(),
+      amount: parsedCost,
+      odo_reading: parsedTodayOdo || null,
+      category: "Service",
+      notes: "Engine Oil Change",
+    });
+
+    setOilBusy(false);
+    setIsOilModalOpen(false);
+  };
+
+  const handleSaveLastOilBaseline = () => {
+    if (!activeVehicle) return;
+    const parsedLastOdo =
+      oilLastOdoInput !== "" ? Math.max(0, Number(oilLastOdoInput)) : 0;
+    updateVehicle(activeVehicle.id, {
+      last_oil_date: oilLastDateInput || getLocalDateString(0),
+      last_oil_odo: parsedLastOdo,
+    });
+    setIsOilModalOpen(false);
+  };
+
   const handleDeleteRecent = async (id: string, label: string) => {
     if (!confirm(`Delete "${label}" log?`)) return;
     await deleteLog(id);
@@ -501,6 +662,9 @@ export default function DashboardPage() {
     (activeVehicle as { avatar?: string | null } | null)?.avatar || null;
   const vehicleYear =
     (activeVehicle as { year?: number | string | null } | null)?.year || null;
+
+  const inputClass =
+    "flex items-center w-full h-11 mt-1.5 px-3.5 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-input)] text-[var(--text-main)] text-[16px] sm:text-sm font-medium leading-none appearance-none focus:outline-none";
 
   return (
     <div className="w-full max-w-full overflow-hidden">
@@ -572,6 +736,7 @@ export default function DashboardPage() {
           </div>
         </div>
 
+        {/* 1. Hero Tile: Car Details */}
         {!user ? (
           <div
             style={
@@ -697,8 +862,9 @@ export default function DashboardPage() {
           </div>
         )}
 
+        {/* 2. Avg Mileage + Spent Overview Tile */}
         <div className="funky-card p-5 sm:p-6 relative overflow-hidden max-w-full">
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 items-center">
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-stretch">
             <Link
               href={user ? "/logs?filter=fuel" : "/"}
               className="sm:col-span-6 flex flex-col items-center justify-center p-3.5 rounded-2xl bg-[var(--accent-secondary)] border border-[var(--border-color)] hover:brightness-105 transition-all min-w-0"
@@ -890,228 +1056,274 @@ export default function DashboardPage() {
               </div>
             </Link>
 
-            <div className="sm:col-span-6 flex flex-col justify-between gap-4 min-w-0">
-              <Link
-                href={user ? "/logs?filter=all" : "/"}
-                className="flex items-center justify-between gap-2 px-4 py-3 rounded-2xl bg-[var(--accent-secondary)] border border-[var(--border-color)] hover:brightness-105 transition-all"
-              >
+            <Link
+              href={user ? "/logs?filter=all" : "/"}
+              className="sm:col-span-6 flex flex-col justify-between gap-3 p-4 rounded-2xl bg-[var(--accent-secondary)] border border-[var(--border-color)] hover:brightness-105 transition-all min-w-0"
+            >
+              <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-[10px] font-extrabold uppercase tracking-[0.15em] text-[var(--text-muted)]">
                     This Month
                   </div>
-                  <div className="text-xs font-semibold text-[var(--text-muted)] truncate">
+                  <div className="text-xs font-semibold text-[var(--text-muted)] truncate mt-0.5">
                     {lastMonthSpend > 0
                       ? `vs ₹${Math.round(lastMonthSpend).toLocaleString()} last`
                       : "Fuel & care"}
                   </div>
                 </div>
 
-                <div className="text-right shrink-0 flex flex-col items-end gap-1">
-                  <div className="text-2xl font-black tabular-nums leading-none">
-                    ₹{monthlySpend.toLocaleString()}
-                  </div>
-
-                  {monthlyDeltaPct !== null && (
-                    <span
-                      className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-black border tabular-nums ${
-                        monthlyDeltaPct < 0
-                          ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-400/40"
-                          : monthlyDeltaPct > 0
-                            ? "bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-400/40"
-                            : "bg-white/20 dark:bg-white/10 text-[var(--text-muted)] border-[var(--border-color)]"
-                      }`}
-                    >
-                      {monthlyDeltaPct < 0
-                        ? `↓ ${Math.abs(monthlyDeltaPct)}%`
+                {monthlyDeltaPct !== null && (
+                  <span
+                    className={`inline-flex items-center gap-0.5 px-2.5 py-0.5 rounded-full text-[10px] font-black border tabular-nums shrink-0 ${
+                      monthlyDeltaPct < 0
+                        ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-400/40"
                         : monthlyDeltaPct > 0
-                          ? `↑ ${monthlyDeltaPct}%`
-                          : "0%"}
-                    </span>
-                  )}
-                </div>
-              </Link>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div
-                  onClick={() => user && router.push("/logs?filter=wash")}
-                  className="p-3 rounded-2xl bg-[var(--accent-secondary)] border border-[var(--border-color)] flex flex-col items-center text-center gap-2 cursor-pointer hover:brightness-105 transition-all min-w-0"
-                >
-                  <div className="relative w-12 h-12 flex items-center justify-center">
-                    <svg
-                      viewBox="0 0 44 44"
-                      className="w-full h-full -rotate-90"
-                    >
-                      <circle
-                        cx="22"
-                        cy="22"
-                        r="18"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeOpacity="0.14"
-                        strokeWidth="4"
-                      />
-                      <circle
-                        cx="22"
-                        cy="22"
-                        r="18"
-                        fill="none"
-                        stroke={
-                          enhancedTheme
-                            ? maint?.isWashDue
-                              ? "#f59e0b"
-                              : "#0ea5e9"
-                            : "#0e84eb"
-                        }
-                        strokeWidth="4"
-                        strokeLinecap="round"
-                        strokeDasharray={ringCircumference}
-                        strokeDashoffset={washRingOffset}
-                        className="transition-all duration-700"
-                      />
-                    </svg>
-                    <Droplets
-                      className={`w-4 h-4 absolute ${
-                        enhancedTheme
-                          ? maint?.isWashDue
-                            ? "text-amber-500"
-                            : "text-sky-600 dark:text-sky-400"
-                          : "text-[#025cbc] dark:text-[#3898ec]"
-                      }`}
-                    />
-                  </div>
-
-                  <div>
-                    <div className="text-xs font-black leading-tight">
-                      {maint
-                        ? maint.isWashDue
-                          ? "Due!"
-                          : `${maint.washDaysLeft}d left`
-                        : "Wash"}
-                    </div>
-                    <div className="text-[10px] font-semibold text-[var(--text-muted)] truncate max-w-[105px]">
-                      {maint ? maint.seasonLabel : "Wash Care"}
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={!activeVehicle}
-                    onClick={(e) => openQuickCareModal(e, "wash")}
-                    className={`funky-btn w-full py-1 px-2 rounded-full text-[10px] font-extrabold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50 ${
-                      enhancedTheme
-                        ? "bg-sky-500/12 border-sky-400/35 text-sky-700 dark:text-sky-300"
-                        : "bg-white/30 dark:bg-white/10"
+                          ? "bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-400/40"
+                          : "bg-white/20 dark:bg-white/10 text-[var(--text-muted)] border-[var(--border-color)]"
                     }`}
                   >
-                    <CheckCircle2 className="w-2.5 h-2.5" />
-                    <span>Washed</span>
-                  </button>
+                    {monthlyDeltaPct < 0
+                      ? `↓ ${Math.abs(monthlyDeltaPct)}%`
+                      : monthlyDeltaPct > 0
+                        ? `↑ ${monthlyDeltaPct}%`
+                        : "0%"}
+                  </span>
+                )}
+              </div>
+
+              <div className="my-auto py-1">
+                <div className="text-3xl sm:text-4xl font-black tabular-nums leading-none">
+                  ₹{monthlySpend.toLocaleString()}
                 </div>
-
-                <div
-                  onClick={() => user && router.push("/logs?filter=service")}
-                  className={`p-3 rounded-2xl border flex flex-col items-center text-center gap-2 cursor-pointer hover:brightness-105 transition-all min-w-0 ${
-                    isServiceOverdue
-                      ? "bg-rose-500/12 border-rose-500/60 ring-1 ring-rose-500/30"
-                      : isServiceSoon
-                        ? "bg-amber-500/12 border-amber-500/60 ring-1 ring-amber-500/25"
-                        : "bg-[var(--accent-secondary)] border-[var(--border-color)]"
-                  }`}
-                >
-                  <div className="relative w-12 h-12 flex items-center justify-center">
-                    <svg
-                      viewBox="0 0 44 44"
-                      className="w-full h-full -rotate-90"
-                    >
-                      <circle
-                        cx="22"
-                        cy="22"
-                        r="18"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeOpacity="0.14"
-                        strokeWidth="4"
-                      />
-                      <circle
-                        cx="22"
-                        cy="22"
-                        r="18"
-                        fill="none"
-                        stroke={
-                          isServiceOverdue
-                            ? "#f43f5e"
-                            : isServiceSoon
-                              ? "#f59e0b"
-                              : enhancedTheme
-                                ? "#10b981"
-                                : "#025cbc"
-                        }
-                        strokeWidth="4"
-                        strokeLinecap="round"
-                        strokeDasharray={ringCircumference}
-                        strokeDashoffset={serviceRingOffset}
-                        className="transition-all duration-700"
-                      />
-                    </svg>
-                    <Wrench
-                      className={`w-4 h-4 absolute ${
-                        isServiceOverdue
-                          ? "text-rose-500 animate-pulse"
-                          : isServiceSoon
-                            ? "text-amber-500"
-                            : enhancedTheme
-                              ? "text-emerald-600 dark:text-emerald-400"
-                              : "text-[#025cbc] dark:text-[#3898ec]"
-                      }`}
-                    />
-                  </div>
-
-                  <div>
-                    <div
-                      className={`text-xs font-black tabular-nums leading-tight ${
-                        isServiceOverdue
-                          ? "text-rose-600 dark:text-rose-300 animate-pulse"
-                          : isServiceSoon
-                            ? "text-amber-600 dark:text-amber-300"
-                            : ""
-                      }`}
-                    >
-                      {maint
-                        ? maint.isServiceDue
-                          ? "Due Now!"
-                          : `${(maint.serviceKmLeft ?? 0).toLocaleString()} km`
-                        : "Service"}
-                    </div>
-                    <div className="text-[10px] font-semibold text-[var(--text-muted)] tabular-nums truncate max-w-[115px]">
-                      {activeVehicle
-                        ? `Due @ ${nextServiceTargetOdo.toLocaleString()} km`
-                        : "Next service"}
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={!activeVehicle}
-                    onClick={(e) => openQuickCareModal(e, "service")}
-                    className={`funky-btn w-full py-1 px-2 rounded-full text-[10px] font-extrabold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50 ${
-                      isServiceOverdue
-                        ? "bg-rose-500/20 border-rose-500/45 text-rose-700 dark:text-rose-200"
-                        : isServiceSoon
-                          ? "bg-amber-500/20 border-amber-500/45 text-amber-800 dark:text-amber-200"
-                          : enhancedTheme
-                            ? "bg-emerald-500/12 border-emerald-400/35 text-emerald-700 dark:text-emerald-300"
-                            : "bg-white/30 dark:bg-white/10"
-                    }`}
-                  >
-                    <CheckCircle2 className="w-2.5 h-2.5" />
-                    <span>Serviced</span>
-                  </button>
+                <div className="text-[10.5px] font-semibold text-[var(--text-muted)] mt-1.5">
+                  Logged in{" "}
+                  {new Date().toLocaleDateString("en-IN", { month: "long" })}
                 </div>
               </div>
-            </div>
+
+              <div className="pt-2.5 border-t border-[var(--border-subtle)] flex items-center justify-between text-[10.5px] font-bold text-[var(--text-muted)]">
+                <span>
+                  All-time: ₹{Math.round(totalAllSpend).toLocaleString()}
+                </span>
+                <span className="text-[#025cbc] dark:text-[#3898ec] font-extrabold">
+                  View Breakdown →
+                </span>
+              </div>
+            </Link>
           </div>
         </div>
 
+        {/* 3. Wash + Service + Engine Oil Tile */}
+        <div className="funky-card p-5 space-y-3 max-w-full">
+          <div className="grid grid-cols-2 gap-3">
+            <div
+              onClick={() => user && router.push("/logs?filter=wash")}
+              className="p-3 rounded-2xl bg-[var(--accent-secondary)] border border-[var(--border-color)] flex flex-col items-center text-center gap-2 cursor-pointer hover:brightness-105 transition-all min-w-0"
+            >
+              <div className="relative w-12 h-12 flex items-center justify-center">
+                <svg viewBox="0 0 44 44" className="w-full h-full -rotate-90">
+                  <circle
+                    cx="22"
+                    cy="22"
+                    r="18"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeOpacity="0.14"
+                    strokeWidth="4"
+                  />
+                  <circle
+                    cx="22"
+                    cy="22"
+                    r="18"
+                    fill="none"
+                    stroke={
+                      enhancedTheme
+                        ? maint?.isWashDue
+                          ? "#f59e0b"
+                          : "#0ea5e9"
+                        : "#0e84eb"
+                    }
+                    strokeWidth="4"
+                    strokeLinecap="round"
+                    strokeDasharray={ringCircumference}
+                    strokeDashoffset={washRingOffset}
+                    className="transition-all duration-700"
+                  />
+                </svg>
+                <Droplets
+                  className={`w-4 h-4 absolute ${
+                    enhancedTheme
+                      ? maint?.isWashDue
+                        ? "text-amber-500"
+                        : "text-sky-600 dark:text-sky-400"
+                      : "text-[#025cbc] dark:text-[#3898ec]"
+                  }`}
+                />
+              </div>
+
+              <div>
+                <div className="text-xs font-black leading-tight">
+                  {maint
+                    ? maint.isWashDue
+                      ? "Due!"
+                      : `${maint.washDaysLeft}d left`
+                    : "Wash"}
+                </div>
+                <div className="text-[10px] font-semibold text-[var(--text-muted)] truncate max-w-[115px]">
+                  {maint ? maint.seasonLabel : "Wash Care"}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={!activeVehicle}
+                onClick={(e) => openQuickCareModal(e, "wash")}
+                className={`funky-btn w-full py-1 px-2 rounded-full text-[10px] font-extrabold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50 ${
+                  enhancedTheme
+                    ? "bg-sky-500/12 border-sky-400/35 text-sky-700 dark:text-sky-300"
+                    : "bg-white/30 dark:bg-white/10"
+                }`}
+              >
+                <CheckCircle2 className="w-2.5 h-2.5" />
+                <span>Washed</span>
+              </button>
+            </div>
+
+            <div
+              onClick={() => user && router.push("/logs?filter=service")}
+              className={`p-3 rounded-2xl border flex flex-col items-center text-center gap-2 cursor-pointer hover:brightness-105 transition-all min-w-0 ${
+                isServiceOverdue
+                  ? "bg-rose-500/12 border-rose-500/60 ring-1 ring-rose-500/30"
+                  : isServiceSoon
+                    ? "bg-amber-500/12 border-amber-500/60 ring-1 ring-amber-500/25"
+                    : "bg-[var(--accent-secondary)] border-[var(--border-color)]"
+              }`}
+            >
+              <div className="relative w-12 h-12 flex items-center justify-center">
+                <svg viewBox="0 0 44 44" className="w-full h-full -rotate-90">
+                  <circle
+                    cx="22"
+                    cy="22"
+                    r="18"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeOpacity="0.14"
+                    strokeWidth="4"
+                  />
+                  <circle
+                    cx="22"
+                    cy="22"
+                    r="18"
+                    fill="none"
+                    stroke={
+                      isServiceOverdue
+                        ? "#f43f5e"
+                        : isServiceSoon
+                          ? "#f59e0b"
+                          : enhancedTheme
+                            ? "#10b981"
+                            : "#025cbc"
+                    }
+                    strokeWidth="4"
+                    strokeLinecap="round"
+                    strokeDasharray={ringCircumference}
+                    strokeDashoffset={serviceRingOffset}
+                    className="transition-all duration-700"
+                  />
+                </svg>
+                <Wrench
+                  className={`w-4 h-4 absolute ${
+                    isServiceOverdue
+                      ? "text-rose-500 animate-pulse"
+                      : isServiceSoon
+                        ? "text-amber-500"
+                        : enhancedTheme
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : "text-[#025cbc] dark:text-[#3898ec]"
+                  }`}
+                />
+              </div>
+
+              <div>
+                <div
+                  className={`text-xs font-black tabular-nums leading-tight ${
+                    isServiceOverdue
+                      ? "text-rose-600 dark:text-rose-300 animate-pulse"
+                      : isServiceSoon
+                        ? "text-amber-600 dark:text-amber-300"
+                        : ""
+                  }`}
+                >
+                  {maint
+                    ? maint.isServiceDue
+                      ? "Due Now!"
+                      : `${(maint.serviceKmLeft ?? 0).toLocaleString()} km`
+                    : "Service"}
+                </div>
+                <div className="text-[10px] font-semibold text-[var(--text-muted)] tabular-nums truncate max-w-[125px]">
+                  {activeVehicle
+                    ? `Due @ ${nextServiceTargetOdo.toLocaleString()} km`
+                    : "Next service"}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={!activeVehicle}
+                onClick={(e) => openQuickCareModal(e, "service")}
+                className={`funky-btn w-full py-1 px-2 rounded-full text-[10px] font-extrabold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50 ${
+                  isServiceOverdue
+                    ? "bg-rose-500/20 border-rose-500/45 text-rose-700 dark:text-rose-200"
+                    : isServiceSoon
+                      ? "bg-amber-500/20 border-amber-500/45 text-amber-800 dark:text-amber-200"
+                      : enhancedTheme
+                        ? "bg-emerald-500/12 border-emerald-400/35 text-emerald-700 dark:text-emerald-300"
+                        : "bg-white/30 dark:bg-white/10"
+                }`}
+              >
+                <CheckCircle2 className="w-2.5 h-2.5" />
+                <span>Serviced</span>
+              </button>
+            </div>
+          </div>
+
+          {engineOilStatus && (
+            <button
+              type="button"
+              onClick={openEngineOilModal}
+              className={`w-full text-left px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-2 hover:brightness-105 transition-all cursor-pointer ${
+                engineOilStatus.tone === "danger"
+                  ? "bg-rose-500/12 border-rose-500/55"
+                  : engineOilStatus.tone === "urgent"
+                    ? "bg-amber-500/12 border-amber-500/55"
+                    : "bg-[var(--accent-secondary)] border-[var(--border-color)]"
+              }`}
+            >
+              <div className="min-w-0">
+                <div className="text-xs font-extrabold">Engine Oil</div>
+                <div className="text-[10px] font-semibold text-[var(--text-muted)] truncate">
+                  {engineOilStatus.subtitle}
+                </div>
+              </div>
+
+              <span
+                className={`shrink-0 px-2.5 py-1 rounded-full text-[10px] font-black border tabular-nums ${
+                  engineOilStatus.tone === "danger"
+                    ? "bg-rose-500/20 text-[#b91c1c] dark:text-red-300 border-rose-500/45 animate-pulse"
+                    : engineOilStatus.tone === "urgent"
+                      ? "bg-amber-500/25 text-[#92400e] dark:text-amber-200 border-amber-500/50"
+                      : engineOilStatus.tone === "warning"
+                        ? "bg-amber-500/15 text-[#92400e] dark:text-amber-300 border-amber-500/35"
+                        : "bg-[#15803d]/15 text-[#14532d] dark:text-emerald-300 border-[#15803d]/40"
+                }`}
+              >
+                {engineOilStatus.statusLabel}
+              </span>
+            </button>
+          )}
+        </div>
+
+        {/* 4 & 5. Running Economics Tile + Renewal Dates Tile */}
         {activeVehicle && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Link
@@ -1323,6 +1535,7 @@ export default function DashboardPage() {
           </div>
         )}
 
+        {/* 6. Recent Logs Tile */}
         <div className="funky-card p-4 sm:p-5 max-w-full">
           <div className="flex items-start justify-between gap-2">
             <button
@@ -1523,7 +1736,7 @@ export default function DashboardPage() {
                     value={quickDate}
                     max={getLocalDateString(0)}
                     onChange={(e) => setQuickDate(e.target.value)}
-                    className="flex items-center w-full h-11 mt-1.5 px-3 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-input)] text-[var(--text-main)] text-[16px] sm:text-sm font-medium leading-none appearance-none focus:outline-none"
+                    className={inputClass}
                   />
                 </div>
 
@@ -1545,7 +1758,7 @@ export default function DashboardPage() {
                     onChange={(e) =>
                       setQuickAmount(e.target.value.replace(/-/g, ""))
                     }
-                    className="flex items-center w-full h-11 mt-1.5 px-3.5 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-input)] text-[var(--text-main)] text-[16px] sm:text-sm font-medium leading-none appearance-none focus:outline-none"
+                    className={inputClass}
                   />
                 </div>
               </div>
@@ -1566,7 +1779,7 @@ export default function DashboardPage() {
                     onChange={(e) =>
                       setQuickOdo(e.target.value.replace(/-/g, ""))
                     }
-                    className="flex items-center w-full h-11 mt-1.5 px-3.5 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-input)] text-[var(--text-main)] text-[16px] sm:text-sm font-medium leading-none appearance-none focus:outline-none"
+                    className={inputClass}
                   />
                 </div>
               )}
@@ -1582,6 +1795,132 @@ export default function DashboardPage() {
                     ? "Save Wash Log"
                     : "Save Service Log"}
               </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {isOilModalOpen && activeVehicle && engineOilStatus && (
+        <div
+          onClick={() => setIsOilModalOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="glass-modal w-full max-w-sm p-5 sm:p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-black leading-tight">
+                  Engine Oil Change
+                </h2>
+                <p className="text-xs text-[var(--text-muted)]">
+                  {engineOilStatus.intervalMonths}m /{" "}
+                  {engineOilStatus.intervalKm.toLocaleString()} km • Whichever
+                  comes first
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsOilModalOpen(false)}
+                className="funky-btn p-2 rounded-full bg-[var(--accent-secondary)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleLogOilChangeToday} className="space-y-3.5">
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-bold">
+                    Last Oil Date
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={oilLastDateInput}
+                    max={getLocalDateString(0)}
+                    onChange={(e) => setOilLastDateInput(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold">
+                    Last Oil Odo (km)
+                  </label>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min="0"
+                    required
+                    value={oilLastOdoInput}
+                    onWheel={(e) => e.currentTarget.blur()}
+                    onChange={(e) =>
+                      setOilLastOdoInput(e.target.value.replace(/-/g, ""))
+                    }
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-bold">
+                    Current Odo (km)
+                  </label>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min="0"
+                    required
+                    value={oilTodayOdoInput}
+                    onWheel={(e) => e.currentTarget.blur()}
+                    onChange={(e) =>
+                      setOilTodayOdoInput(e.target.value.replace(/-/g, ""))
+                    }
+                    className={inputClass}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold">Cost (₹)</label>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="0.01"
+                    placeholder="0"
+                    value={oilCostInput}
+                    onWheel={(e) => e.currentTarget.blur()}
+                    onChange={(e) =>
+                      setOilCostInput(e.target.value.replace(/-/g, ""))
+                    }
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2 pt-1">
+                <button
+                  type="submit"
+                  disabled={oilBusy}
+                  className="funky-btn-primary w-full py-2.5 rounded-full font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>
+                    {oilBusy ? "Logging..." : "Log an oil change today"}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleSaveLastOilBaseline}
+                  className="funky-btn w-full py-2.5 rounded-full bg-[var(--accent-secondary)] font-extrabold text-xs cursor-pointer"
+                >
+                  Update Last Oil Date &amp; Odo
+                </button>
+              </div>
             </form>
           </div>
         </div>

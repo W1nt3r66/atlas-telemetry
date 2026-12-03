@@ -71,6 +71,8 @@ export default function GaragePage() {
     useState<VehicleAvatarKey>("PrinceofCalcutta");
   const [initialOdo, setInitialOdo] = useState("");
   const [lastServiceOdo, setLastServiceOdo] = useState("");
+  const [oilIntervalMonths, setOilIntervalMonths] = useState("6");
+  const [oilIntervalKm, setOilIntervalKm] = useState("5000");
   const [insuranceExpiry, setInsuranceExpiry] = useState("");
   const [pucExpiry, setPucExpiry] = useState("");
   const [rcExpiry, setRcExpiry] = useState("");
@@ -83,6 +85,8 @@ export default function GaragePage() {
   const [editWheelerType, setEditWheelerType] =
     useState<WheelerType>("4-Wheeler");
   const [editServiceInterval, setEditServiceInterval] = useState("10000");
+  const [editOilIntervalMonths, setEditOilIntervalMonths] = useState("6");
+  const [editOilIntervalKm, setEditOilIntervalKm] = useState("5000");
   const [editAvatar, setEditAvatar] =
     useState<VehicleAvatarKey>("PrinceofCalcutta");
   const [editInsuranceExpiry, setEditInsuranceExpiry] = useState("");
@@ -178,6 +182,9 @@ export default function GaragePage() {
     const normalizedWheeler: WheelerType =
       wheelerType === "2-Wheeler" ? "2-Wheeler" : "4-Wheeler";
     const today = new Date().toISOString().split("T")[0];
+    const parsedOilMonths = Math.max(1, Number(oilIntervalMonths) || 6);
+    const parsedOilKm = Math.max(100, Number(oilIntervalKm) || 5000);
+    const parsedLastServiceOdo = Number(lastServiceOdo);
 
     const created = (await addVehicle({
       name: cleanName,
@@ -189,9 +196,13 @@ export default function GaragePage() {
       initial_odo: Number(initialOdo),
       service_interval_km: Number(serviceInterval),
       service_interval_days: 365,
-      last_service_odo: Number(lastServiceOdo),
+      last_service_odo: parsedLastServiceOdo,
       last_service_date: today,
       last_wash_date: today,
+      oil_interval_months: parsedOilMonths,
+      oil_interval_km: parsedOilKm,
+      last_oil_date: today,
+      last_oil_odo: parsedLastServiceOdo,
       insurance_expiry: insuranceExpiry || "",
       puc_expiry: pucExpiry || "",
       rc_expiry: rcExpiry || "",
@@ -217,6 +228,8 @@ export default function GaragePage() {
     setSelectedAvatar("PrinceofCalcutta");
     setInitialOdo("");
     setLastServiceOdo("");
+    setOilIntervalMonths("6");
+    setOilIntervalKm("5000");
     setInsuranceExpiry("");
     setPucExpiry("");
     setRcExpiry("");
@@ -233,6 +246,8 @@ export default function GaragePage() {
     setEditYear(v.year !== undefined && v.year !== null ? String(v.year) : "");
     setEditWheelerType(vWheeler);
     setEditServiceInterval(String(v.service_interval_km || 10000));
+    setEditOilIntervalMonths(String(v.oil_interval_months ?? 6));
+    setEditOilIntervalKm(String(v.oil_interval_km ?? 5000));
     setEditAvatar(resolveVehicleAvatar(v));
     setEditInsuranceExpiry(v.insurance_expiry || "");
     setEditPucExpiry(v.puc_expiry || "");
@@ -245,6 +260,8 @@ export default function GaragePage() {
     const cleanName = editName.trim();
     const cleanPlate = editPlate.replace(/[\s-]/g, "").toUpperCase();
     const parsedYear = Number(editYear);
+    const parsedOilMonths = Math.max(1, Number(editOilIntervalMonths) || 6);
+    const parsedOilKm = Math.max(100, Number(editOilIntervalKm) || 5000);
 
     if (
       !cleanName ||
@@ -275,6 +292,8 @@ export default function GaragePage() {
         year: parsedYear,
         wheeler_type: editWheelerType,
         service_interval_km: Number(editServiceInterval),
+        oil_interval_months: parsedOilMonths,
+        oil_interval_km: parsedOilKm,
         insurance_expiry: editInsuranceExpiry || "",
         puc_expiry: editPucExpiry || "",
         rc_expiry: editRcExpiry || "",
@@ -287,6 +306,8 @@ export default function GaragePage() {
         year: parsedYear,
         wheeler_type: editWheelerType,
         service_interval_km: Number(editServiceInterval),
+        oil_interval_months: parsedOilMonths,
+        oil_interval_km: parsedOilKm,
         insurance_expiry: editInsuranceExpiry || "",
         puc_expiry: editPucExpiry || "",
         rc_expiry: editRcExpiry || "",
@@ -360,8 +381,8 @@ export default function GaragePage() {
       <div>
         <h1 className="text-2xl font-black">My Garage</h1>
         <p className="text-xs text-[var(--text-muted)]">
-          Manage your vehicles, Hard Compound hero avatars, service intervals,
-          and Insurance / PUC / RC renewal dates.
+          Manage your vehicles, Hard Compound hero avatars, service &amp; engine
+          oil intervals, and Insurance / PUC / RC renewal dates.
         </p>
       </div>
 
@@ -474,7 +495,41 @@ export default function GaragePage() {
                     <div className="pt-1 border-t border-[var(--border-subtle)] space-y-2">
                       <div className="text-[11px] font-extrabold flex items-center gap-1 text-[#025cbc] dark:text-[#3898ec]">
                         <ShieldCheck className="w-3.5 h-3.5" />
-                        <span>Compliance Expiry Dates</span>
+                        <span>Oil Interval &amp; Compliance Dates</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="text-[11px] font-bold">
+                            Oil Months
+                          </label>
+                          <input
+                            type="number"
+                            min="1"
+                            max="60"
+                            value={editOilIntervalMonths}
+                            onChange={(e) =>
+                              setEditOilIntervalMonths(e.target.value)
+                            }
+                            placeholder="6"
+                            className={inputClass}
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[11px] font-bold">
+                            Oil km
+                          </label>
+                          <input
+                            type="number"
+                            min="100"
+                            step="100"
+                            value={editOilIntervalKm}
+                            onChange={(e) =>
+                              setEditOilIntervalKm(e.target.value)
+                            }
+                            placeholder="5000"
+                            className={inputClass}
+                          />
+                        </div>
                       </div>
                       <div>
                         <label className="text-[11px] font-bold">
@@ -596,6 +651,10 @@ export default function GaragePage() {
 
                     <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
                       <span className="px-2.5 py-0.5 rounded-full bg-[var(--accent-secondary)] border border-[var(--border-color)]">
+                        Oil: {v.oil_interval_months ?? 6}m /{" "}
+                        {(v.oil_interval_km ?? 5000).toLocaleString()} km
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-[var(--accent-secondary)] border border-[var(--border-color)]">
                         Ins: {v.insurance_expiry || "Not set"}
                       </span>
                       <span className="px-2.5 py-0.5 rounded-full bg-[var(--accent-secondary)] border border-[var(--border-color)]">
@@ -655,7 +714,7 @@ export default function GaragePage() {
             <Plus className="w-4 h-4" /> Add New Vehicle
           </h2>
           <span className="text-[11px] font-bold text-[var(--text-muted)]">
-            * Required fields
+            • Required fields
           </span>
         </div>
 
@@ -821,7 +880,39 @@ export default function GaragePage() {
         <div className="pt-2 border-t border-[var(--border-subtle)] space-y-3">
           <div className="text-xs font-extrabold flex items-center gap-1.5 text-[#025cbc] dark:text-[#3898ec]">
             <ShieldCheck className="w-4 h-4" />
-            <span>Compliance &amp; Renewal Dates (Optional)</span>
+            <span>
+              Engine Oil Interval &amp; Compliance Dates (Whichever Comes First)
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-bold">
+                Engine Oil Interval (Months)
+              </label>
+              <input
+                type="number"
+                min="1"
+                max="60"
+                value={oilIntervalMonths}
+                onChange={(e) => setOilIntervalMonths(e.target.value)}
+                placeholder="6"
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold">
+                Engine Oil Interval (km)
+              </label>
+              <input
+                type="number"
+                min="100"
+                step="100"
+                value={oilIntervalKm}
+                onChange={(e) => setOilIntervalKm(e.target.value)}
+                placeholder="5000"
+                className={inputClass}
+              />
+            </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
