@@ -1350,32 +1350,32 @@ function LogsContent() {
         </div>
       </div>
 
-      {/* In-App Printable Report Overlay positioned cleanly below top navbar */}
+      {/* In-App Printable Report Overlay with Back & Print bar at top below navbar */}
       {isReportPreviewOpen && (
-        <div className="fixed inset-0 z-[100] bg-white text-slate-900 overflow-y-auto pt-14 pb-24 print:static print:overflow-visible print:pt-0 print:pb-0">
-          <div className="sticky top-14 sm:top-0 z-[101] flex items-center justify-between gap-3 px-4 py-3 bg-slate-900 text-white shadow print:hidden">
-            <button
-              type="button"
-              onClick={() => setIsReportPreviewOpen(false)}
-              className="px-3.5 py-2 rounded-full bg-white/15 hover:bg-white/25 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span>Back to Logs</span>
-            </button>
+        <div className="fixed inset-0 z-[100] bg-white text-slate-900 overflow-y-auto pt-16 pb-24 print:static print:overflow-visible print:pt-0 print:pb-0">
+          <div className="max-w-4xl mx-auto px-4 sm:px-8 space-y-4">
+            <div className="flex items-center justify-between gap-3 py-2.5 px-3.5 rounded-2xl bg-slate-900 text-white shadow print:hidden">
+              <button
+                type="button"
+                onClick={() => setIsReportPreviewOpen(false)}
+                className="px-3.5 py-2 rounded-full bg-white/15 hover:bg-white/25 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Back to Logs</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="px-4 py-2 rounded-full bg-[#0e84eb] hover:bg-[#025cbc] text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Print / Save PDF</span>
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="px-4 py-2 rounded-full bg-[#0e84eb] hover:bg-[#025cbc] text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Print / Save PDF</span>
+              </button>
+            </div>
 
-          <div className="max-w-4xl mx-auto p-5 sm:p-8 space-y-4">
             <div>
-              <h1 className="text-xl sm:text-2xl font-black">
+              <h1 className="text-xl sm:text-2xl font-black leading-tight">
                 Atlas Telemetry &amp; Expense Report
               </h1>
               <p className="text-xs text-slate-600 mt-1">
