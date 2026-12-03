@@ -531,7 +531,6 @@ function LogsContent() {
     sixMonthServiceSpend +
     sixMonthWashSpend;
 
-  // Always show all 4 categories in the 2x2 grid (including Wash even if ₹0 in the last 6 months)
   const allCategoryBuckets = (
     [
       { type: "fuel" as const, amount: sixMonthFuelSpend },
@@ -583,7 +582,6 @@ function LogsContent() {
         roundedPct: Math.round(pct),
       };
     })
-    .filter((s) => s.amount > 0)
     .reduce<
       Array<{
         type: LogEntry["type"];
@@ -608,6 +606,8 @@ function LogsContent() {
       });
       return acc;
     }, []);
+
+  const nonZeroYearSlices = yearPieSlices.filter((s) => s.amount > 0);
 
   const maxSplitVal = Math.max(
     100,
@@ -1350,10 +1350,10 @@ function LogsContent() {
         </div>
       </div>
 
-      {/* In-App Printable Report Overlay with Back button so you're never trapped */}
+      {/* In-App Printable Report Overlay positioned cleanly below top navbar */}
       {isReportPreviewOpen && (
-        <div className="fixed inset-0 z-50 bg-white text-slate-900 overflow-y-auto pb-24 print:static print:overflow-visible print:pb-0">
-          <div className="sticky top-0 z-10 flex items-center justify-between gap-3 px-4 py-3 bg-slate-900 text-white shadow print:hidden">
+        <div className="fixed inset-0 z-[100] bg-white text-slate-900 overflow-y-auto pt-14 pb-24 print:static print:overflow-visible print:pt-0 print:pb-0">
+          <div className="sticky top-14 sm:top-0 z-[101] flex items-center justify-between gap-3 px-4 py-3 bg-slate-900 text-white shadow print:hidden">
             <button
               type="button"
               onClick={() => setIsReportPreviewOpen(false)}
@@ -1698,7 +1698,7 @@ function LogsContent() {
               </button>
             </div>
 
-            {yearPieSlices.length === 0 ? (
+            {yearTotalSpend === 0 ? (
               <div className="py-8 text-center text-xs text-[var(--text-muted)]">
                 No expenses recorded in the past 12 months.
               </div>
@@ -1737,7 +1737,7 @@ function LogsContent() {
                           className="w-full h-full overflow-visible"
                         >
                           <defs>
-                            {yearPieSlices.map((slice) => (
+                            {nonZeroYearSlices.map((slice) => (
                               <linearGradient
                                 key={`grad-${slice.type}`}
                                 id={`pie3d-${slice.type}`}
@@ -1760,11 +1760,14 @@ function LogsContent() {
                             ))}
                           </defs>
 
-                          {yearPieSlices.map((slice, idx) => {
+                          {nonZeroYearSlices.map((slice) => {
+                            const idx = yearPieSlices.findIndex(
+                              (s) => s.type === slice.type,
+                            );
                             const isSelected = selectedPieIdx === idx;
                             const isDimmed =
                               selectedPieIdx !== null && selectedPieIdx !== idx;
-                            const hasGap = yearPieSlices.length > 1;
+                            const hasGap = nonZeroYearSlices.length > 1;
                             const sliceStart = hasGap
                               ? slice.startAngle + 1.6
                               : slice.startAngle;

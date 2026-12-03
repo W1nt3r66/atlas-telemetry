@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 
 export type VehicleAvatarCategory = "4-Wheeler" | "2-Wheeler";
 
@@ -107,8 +107,8 @@ export const AVATAR_PRESETS: AvatarPreset[] = [
 
 const AVATAR_STORAGE_PREFIX = "atlas_vehicle_avatar_v1_";
 
-export function getSavedVehicleAvatar(vehicleId: string): VehicleAvatarKey {
-  if (typeof window === "undefined") return "PrinceofCalcutta";
+export function getSavedVehicleAvatar(vehicleId?: string): VehicleAvatarKey {
+  if (typeof window === "undefined" || !vehicleId) return "PrinceofCalcutta";
   const raw = localStorage.getItem(`${AVATAR_STORAGE_PREFIX}${vehicleId}`);
   if (raw && AVATAR_PRESETS.some((p) => p.key === raw)) {
     return raw as VehicleAvatarKey;
@@ -117,7 +117,7 @@ export function getSavedVehicleAvatar(vehicleId: string): VehicleAvatarKey {
 }
 
 export function saveVehicleAvatar(vehicleId: string, key: VehicleAvatarKey) {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || !vehicleId) return;
   localStorage.setItem(`${AVATAR_STORAGE_PREFIX}${vehicleId}`, key);
   window.dispatchEvent(new Event("atlas:vehicle-avatar-change"));
 }
@@ -133,6 +133,15 @@ export default function VehicleAvatar({
   vehicleId,
   className = "w-14 h-14 object-contain",
 }: VehicleAvatarProps) {
+  const [, setTick] = useState(0);
+
+  useEffect(() => {
+    const onAvatarChange = () => setTick((t) => t + 1);
+    window.addEventListener("atlas:vehicle-avatar-change", onAvatarChange);
+    return () =>
+      window.removeEventListener("atlas:vehicle-avatar-change", onAvatarChange);
+  }, []);
+
   const resolvedKey: VehicleAvatarKey = (() => {
     if (avatarKey && AVATAR_PRESETS.some((p) => p.key === avatarKey)) {
       return avatarKey as VehicleAvatarKey;
@@ -151,7 +160,8 @@ export default function VehicleAvatar({
       src={preset.src}
       alt={preset.title}
       className={className}
-      loading="lazy"
+      loading="eager"
+      decoding="sync"
     />
   );
 }
