@@ -12,16 +12,31 @@ import {
   Mail,
   Phone,
   MapPin,
+  Fingerprint,
+  KeyRound,
 } from "lucide-react";
 
 export default function OwnerPage() {
-  const { user, owner, updateOwner, deleteAccount } = useApp();
+  const {
+    user,
+    owner,
+    updateOwner,
+    deleteAccount,
+    updateAccountPassword,
+    registerPasskey,
+  } = useApp();
 
   const [fullName, setFullName] = useState(owner.fullName || "");
   const [email, setEmail] = useState(owner.email || user?.email || "");
   const [phone, setPhone] = useState(owner.phone || "");
   const [city, setCity] = useState(owner.city || "");
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const [newPinOrPassword, setNewPinOrPassword] = useState("");
+  const [confirmPinOrPassword, setConfirmPinOrPassword] = useState("");
+  const [securityBusy, setSecurityBusy] = useState(false);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [securityError, setSecurityError] = useState("");
 
   const hasSavedDetails = Boolean(
     (owner.fullName && owner.fullName.trim()) ||
@@ -73,6 +88,47 @@ export default function OwnerPage() {
     setIsEditing(false);
   };
 
+  const handleSavePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSecurityError("");
+
+    if (newPinOrPassword.length < 6) {
+      setSecurityError("Enter at least 6 digits or characters.");
+      return;
+    }
+    if (newPinOrPassword !== confirmPinOrPassword) {
+      setSecurityError("PIN / Password confirmation does not match.");
+      return;
+    }
+
+    setSecurityBusy(true);
+    const res = await updateAccountPassword(newPinOrPassword);
+    setSecurityBusy(false);
+
+    if (res.error) {
+      setSecurityError(res.error);
+      return;
+    }
+
+    setNewPinOrPassword("");
+    setConfirmPinOrPassword("");
+    triggerToast("PIN / Password saved for Sync ID & Email login!");
+  };
+
+  const handleAddPasskey = async () => {
+    setSecurityError("");
+    setPasskeyBusy(true);
+    const res = await registerPasskey();
+    setPasskeyBusy(false);
+
+    if (res.error) {
+      setSecurityError(res.error);
+      return;
+    }
+
+    triggerToast("Face ID / Passkey registered on this device!");
+  };
+
   const handleDeleteAccount = async () => {
     const confirmed = confirm(
       "Are you sure you want to permanently wipe your Atlas garage data and sign out?",
@@ -98,7 +154,7 @@ export default function OwnerPage() {
       <div>
         <h1 className="text-2xl font-black">Owner &amp; Cloud Profile</h1>
         <p className="text-xs text-[var(--text-muted)]">
-          Manage your driver details synced across devices via Google Sign-In.
+          Manage your driver details, Passkeys, and Sync ID PIN across devices.
         </p>
       </div>
 
@@ -120,6 +176,78 @@ export default function OwnerPage() {
         <span className="px-3 py-1 rounded-full bg-[var(--accent-secondary)] border border-[var(--border-color)] text-xs font-extrabold">
           {user?.email || "Signed In"}
         </span>
+      </div>
+
+      <div className="funky-card p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-black text-base flex items-center gap-1.5">
+              <KeyRound className="w-4 h-4 text-[#025cbc] dark:text-[#3898ec]" />
+              <span>Quick Sign-In &amp; Passkeys</span>
+            </h2>
+            <p className="text-xs text-[var(--text-muted)]">
+              Use Face ID / Passkey or sign in with{" "}
+              <strong>{owner.syncId || "your Sync ID"}</strong> / Email + PIN.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            disabled={passkeyBusy}
+            onClick={handleAddPasskey}
+            className="funky-btn-primary px-3.5 py-2 rounded-full text-xs font-black inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <Fingerprint className="w-3.5 h-3.5" />
+            <span>{passkeyBusy ? "Registering..." : "Add Passkey"}</span>
+          </button>
+        </div>
+
+        <form
+          onSubmit={handleSavePassword}
+          className="pt-3 border-t border-[var(--border-subtle)] space-y-3"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-bold">
+                Set Custom PIN / Password (min 6)
+              </label>
+              <input
+                type="password"
+                minLength={6}
+                value={newPinOrPassword}
+                onChange={(e) => setNewPinOrPassword(e.target.value)}
+                placeholder="e.g., 482910 or strong password"
+                className={inputClass}
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-bold">
+                Confirm PIN / Password
+              </label>
+              <input
+                type="password"
+                minLength={6}
+                value={confirmPinOrPassword}
+                onChange={(e) => setConfirmPinOrPassword(e.target.value)}
+                placeholder="Re-enter PIN or password"
+                className={inputClass}
+              />
+            </div>
+          </div>
+
+          {securityError && (
+            <p className="text-xs font-bold text-red-500">{securityError}</p>
+          )}
+
+          <button
+            type="submit"
+            disabled={securityBusy}
+            className="funky-btn px-5 py-2.5 rounded-full bg-[var(--accent-secondary)] font-extrabold text-xs cursor-pointer disabled:opacity-50"
+          >
+            {securityBusy ? "Saving..." : "Save PIN / Password"}
+          </button>
+        </form>
       </div>
 
       {!isEditing && hasSavedDetails ? (
