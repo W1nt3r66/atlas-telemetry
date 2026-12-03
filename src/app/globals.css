@@ -416,3 +416,11 @@ input[type="date"]::-webkit-date-and-time-value {
 .animate-atlas-pop {
   animation: atlasPop 0.45s ease-out forwards;
 }
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    overflow: visible !important;
+  }
+}
