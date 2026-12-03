@@ -638,18 +638,100 @@ function LogsContent() {
     };
   });
 
+  const filteredTotal = filteredLogs.reduce(
+    (sum, l) => sum + Number(l.amount || 0),
+    0,
+  );
+
   const exportPdf = () => {
     setIsReportPreviewOpen(true);
   };
 
   const handleNativePrint = () => {
+    const isStandalonePwa =
+      typeof window !== "undefined" &&
+      (window.matchMedia?.("(display-mode: standalone)").matches ||
+        Boolean((window.navigator as { standalone?: boolean }).standalone));
+
+    const isIos =
+      typeof navigator !== "undefined" &&
+      /iPad|iPhone|iPod/.test(navigator.userAgent);
+
+    if (isIos || isStandalonePwa) {
+      const win = window.open("", "_blank");
+      if (win) {
+        const rowsHtml = filteredLogs
+          .map(
+            (l) => `
+            <tr>
+              <td>${formatLogDateTime(l)}</td>
+              <td><strong>${l.category}</strong>${l.type === "fuel" ? ` (${l.is_full_tank === false ? "Partial" : "Full Tank"})` : ""}</td>
+              <td>${(l.notes || l.category).replace(/</g, "&lt;")}</td>
+              <td style="text-align:right;">${l.odo_reading ? `${l.odo_reading.toLocaleString()} km` : "—"}</td>
+              <td style="text-align:right;">${l.fuel_liters ? `${l.fuel_liters} L` : "—"}</td>
+              <td style="text-align:right;">${l.type === "fuel" ? (l.is_full_tank === false ? "Partial" : l.calculated_mileage ? `${l.calculated_mileage} km/l` : "—") : "—"}</td>
+              <td style="text-align:right;font-weight:700;">${l.amount > 0 ? `₹${l.amount.toLocaleString()}` : "Logged"}</td>
+            </tr>
+          `,
+          )
+          .join("");
+
+        win.document.write(`
+          <!doctype html>
+          <html>
+            <head>
+              <meta name="viewport" content="width=device-width, initial-scale=1" />
+              <title>Atlas Telemetry Report — ${activeVehicle?.name || "Vehicle"}</title>
+              <style>
+                body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; padding: 20px; color: #0f172a; background: #fff; }
+                .bar { display: flex; gap: 10px; margin-bottom: 16px; }
+                .btn { padding: 10px 16px; border-radius: 999px; border: 0; font-weight: 800; font-size: 13px; cursor: pointer; }
+                .btn-print { background: #0e84eb; color: #fff; }
+                .btn-close { background: #e2e8f0; color: #0f172a; }
+                h1 { margin: 0 0 4px; font-size: 20px; }
+                .sub { color: #475569; font-size: 12px; margin-bottom: 16px; }
+                table { width: 100%; border-collapse: collapse; font-size: 11px; }
+                th, td { padding: 8px 6px; border-bottom: 1px solid #e2e8f0; text-align: left; }
+                th { background: #f1f5f9; font-weight: 800; text-transform: uppercase; font-size: 9px; }
+                .total { margin-top: 14px; text-align: right; font-size: 14px; font-weight: 900; }
+                @media print { .bar { display: none; } body { padding: 0; } }
+              </style>
+            </head>
+            <body>
+              <div class="bar">
+                <button class="btn btn-print" onclick="window.print()">Print / Save PDF</button>
+                <button class="btn btn-close" onclick="window.close()">Close</button>
+              </div>
+              <h1>Atlas Telemetry &amp; Expense Report</h1>
+              <div class="sub">
+                Vehicle: <strong>${activeVehicle?.name || "All Vehicles"}</strong> (${activeVehicle?.plate || "N/A"}) •
+                Driver: ${owner.fullName || "Owner"} • Filter: ${filterType.toUpperCase()} (${filteredLogs.length} entries)
+              </div>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Date &amp; Time</th>
+                    <th>Category</th>
+                    <th>Vendor &amp; Details</th>
+                    <th style="text-align:right;">Odometer</th>
+                    <th style="text-align:right;">Fuel</th>
+                    <th style="text-align:right;">Mileage</th>
+                    <th style="text-align:right;">Amount</th>
+                  </tr>
+                </thead>
+                <tbody>${rowsHtml}</tbody>
+              </table>
+              <div class="total">Total Spend: ₹${filteredTotal.toLocaleString()}</div>
+            </body>
+          </html>
+        `);
+        win.document.close();
+        return;
+      }
+    }
+
     window.print();
   };
-
-  const filteredTotal = filteredLogs.reduce(
-    (sum, l) => sum + Number(l.amount || 0),
-    0,
-  );
 
   const inputClass =
     "flex items-center w-full h-11 mt-1.5 px-3.5 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-input)] text-[var(--text-main)] text-[16px] sm:text-sm font-medium leading-none appearance-none focus:outline-none";
@@ -1354,7 +1436,7 @@ function LogsContent() {
         </div>
       </div>
 
-      {/* In-App Printable Report Overlay with Back & Native Print bar at top below navbar */}
+      {/* In-App Printable Report Overlay */}
       {isReportPreviewOpen && (
         <div className="fixed inset-0 z-[100] bg-white text-slate-900 overflow-y-auto pt-16 pb-24 print:static print:inset-auto print:overflow-visible print:pt-0 print:pb-0 print:bg-white print:text-slate-900">
           <div className="max-w-4xl mx-auto px-4 sm:px-8 space-y-4">
