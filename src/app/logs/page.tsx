@@ -15,6 +15,8 @@ import {
   ChevronDown,
   ListFilter,
   Calendar,
+  ArrowLeft,
+  Printer,
 } from "lucide-react";
 
 type FilterTab = "all" | "fuel" | "expense" | "service" | "wash";
@@ -177,6 +179,7 @@ function LogsContent() {
   >(null);
   const [isYearExpenseOpen, setIsYearExpenseOpen] = useState(false);
   const [selectedPieIdx, setSelectedPieIdx] = useState<number | null>(null);
+  const [isReportPreviewOpen, setIsReportPreviewOpen] = useState(false);
 
   const [isLogsSectionOpen, setIsLogsSectionOpen] = useState(true);
   const [expandedLogIds, setExpandedLogIds] = useState<Record<string, boolean>>(
@@ -528,25 +531,26 @@ function LogsContent() {
     sixMonthServiceSpend +
     sixMonthWashSpend;
 
-  const activeCategoryBuckets = (
+  // Always show all 4 categories in the 2x2 grid (including Wash even if ₹0 in the last 6 months)
+  const allCategoryBuckets = (
     [
       { type: "fuel" as const, amount: sixMonthFuelSpend },
       { type: "expense" as const, amount: sixMonthPartsSpend },
       { type: "service" as const, amount: sixMonthServiceSpend },
       { type: "wash" as const, amount: sixMonthWashSpend },
     ] as const
-  )
-    .filter((b) => b.amount > 0)
-    .map((b) => {
-      const exactPct =
-        sixMonthTotalSpend > 0 ? (b.amount / sixMonthTotalSpend) * 100 : 0;
-      return {
-        ...b,
-        ...CATEGORY_THEME[b.type],
-        exactPct,
-        roundedPct: Math.round(exactPct),
-      };
-    });
+  ).map((b) => {
+    const exactPct =
+      sixMonthTotalSpend > 0 ? (b.amount / sixMonthTotalSpend) * 100 : 0;
+    return {
+      ...b,
+      ...CATEGORY_THEME[b.type],
+      exactPct,
+      roundedPct: Math.round(exactPct),
+    };
+  });
+
+  const activeCategoryBuckets = allCategoryBuckets.filter((b) => b.amount > 0);
 
   const twelveMonthPrefixes = new Set(yearMonths.map((m) => m.prefix));
   const yearLogs = vehicleLogs.filter((l) =>
@@ -635,71 +639,13 @@ function LogsContent() {
   });
 
   const exportPdf = () => {
-    const win = window.open("", "_blank", "width=900,height=700");
-    if (!win) return;
-
-    const filteredTotal = filteredLogs.reduce(
-      (sum, l) => sum + Number(l.amount || 0),
-      0,
-    );
-    const rowsHtml = filteredLogs
-      .map(
-        (l) => `
-        <tr>
-          <td>${formatLogDateTime(l)}</td>
-          <td><strong>${l.category}</strong>${l.type === "fuel" ? ` (${l.is_full_tank === false ? "Partial" : "Full Tank"})` : ""}</td>
-          <td>${(l.notes || l.category).replace(/</g, "&lt;")}</td>
-          <td style="text-align:right;">${l.odo_reading ? l.odo_reading.toLocaleString() + " km" : "—"}</td>
-          <td style="text-align:right;">${l.fuel_liters ? l.fuel_liters + " L" : "—"}</td>
-          <td style="text-align:right;">${l.type === "fuel" ? (l.is_full_tank === false ? "Partial" : l.calculated_mileage ? l.calculated_mileage + " km/l" : "—") : "—"}</td>
-          <td style="text-align:right;font-weight:700;">${l.amount > 0 ? "₹" + l.amount.toLocaleString() : "Logged"}</td>
-        </tr>
-      `,
-      )
-      .join("");
-
-    win.document.write(`
-      <!doctype html>
-      <html>
-        <head>
-          <title>Atlas Telemetry Report — ${activeVehicle?.name || "Vehicle"}</title>
-          <style>
-            body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; padding: 32px; color: #0f293a; }
-            h1 { margin: 0 0 4px; font-size: 22px; }
-            .sub { color: #4c687c; font-size: 12px; margin-bottom: 20px; }
-            table { width: 100%; border-collapse: collapse; font-size: 12px; }
-            th, td { padding: 9px 8px; border-bottom: 1px solid #d8e3ec; text-align: left; }
-            th { background: #eef4f8; font-weight: 800; text-transform: uppercase; font-size: 10px; letter-spacing: 0.04em; }
-            .footer { margin-top: 18px; text-align: right; font-size: 14px; font-weight: 800; }
-          </style>
-        </head>
-        <body>
-          <h1>Atlas Telemetry &amp; Expense Report</h1>
-          <div class="sub">
-            Vehicle: <strong>${activeVehicle?.name || "All Vehicles"}</strong> (${activeVehicle?.plate || "N/A"}) •
-            Driver: ${owner.fullName || "Owner"} • Filter: ${filterType.toUpperCase()} (${filteredLogs.length} entries)
-          </div>
-          <table>
-            <thead>
-              <tr>
-                <th>Date &amp; Time</th>
-                <th>Category</th>
-                <th>Vendor &amp; Details</th>
-                <th style="text-align:right;">Odometer</th>
-                <th style="text-align:right;">Fuel</th>
-                <th style="text-align:right;">Mileage</th>
-                <th style="text-align:right;">Amount</th>
-              </tr>
-            </thead>
-            <tbody>${rowsHtml}</tbody>
-          </table>
-          <div class="footer">Total Spend: ₹${filteredTotal.toLocaleString()}</div>
-          <script>window.onload = () => { window.print(); };</script>
-        </body>
-      </html>
-    `);
-    win.document.close();
+    setIsReportPreviewOpen(true);
   };
+
+  const filteredTotal = filteredLogs.reduce(
+    (sum, l) => sum + Number(l.amount || 0),
+    0,
+  );
 
   const inputClass =
     "flex items-center w-full h-11 mt-1.5 px-3.5 rounded-2xl border border-[var(--border-color)] bg-[var(--bg-input)] text-[var(--text-main)] text-[16px] sm:text-sm font-medium leading-none appearance-none focus:outline-none";
@@ -713,7 +659,7 @@ function LogsContent() {
 
   return (
     <>
-      <div className="space-y-5">
+      <div className="space-y-5 print:hidden">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-black">
@@ -968,7 +914,7 @@ function LogsContent() {
               </span>
             </div>
 
-            {activeCategoryBuckets.length === 0 ? (
+            {sixMonthTotalSpend === 0 ? (
               <div className="h-44 flex items-center justify-center text-xs text-[var(--text-muted)]">
                 No expenses recorded in the last 6 months.
               </div>
@@ -1021,10 +967,13 @@ function LogsContent() {
                       );
                     })}
 
-                    {multiLineSeries.map((series, idx) => {
+                    {multiLineSeries.map((series) => {
+                      const bucketIdx = allCategoryBuckets.findIndex(
+                        (b) => b.type === series.type,
+                      );
                       const isHighlighted =
                         activeSliceIdx === null ||
-                        activeSliceIdx === idx ||
+                        activeSliceIdx === bucketIdx ||
                         filterType === series.type;
                       return (
                         <g
@@ -1061,7 +1010,7 @@ function LogsContent() {
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
-                  {activeCategoryBuckets.map((bucket, idx) => {
+                  {allCategoryBuckets.map((bucket, idx) => {
                     const isSelected =
                       activeSliceIdx === idx || filterType === bucket.type;
                     const textColor = getReadableTextColor(bucket.type);
@@ -1401,11 +1350,109 @@ function LogsContent() {
         </div>
       </div>
 
+      {/* In-App Printable Report Overlay with Back button so you're never trapped */}
+      {isReportPreviewOpen && (
+        <div className="fixed inset-0 z-50 bg-white text-slate-900 overflow-y-auto pb-24 print:static print:overflow-visible print:pb-0">
+          <div className="sticky top-0 z-10 flex items-center justify-between gap-3 px-4 py-3 bg-slate-900 text-white shadow print:hidden">
+            <button
+              type="button"
+              onClick={() => setIsReportPreviewOpen(false)}
+              className="px-3.5 py-2 rounded-full bg-white/15 hover:bg-white/25 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Back to Logs</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="px-4 py-2 rounded-full bg-[#0e84eb] hover:bg-[#025cbc] text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Print / Save PDF</span>
+            </button>
+          </div>
+
+          <div className="max-w-4xl mx-auto p-5 sm:p-8 space-y-4">
+            <div>
+              <h1 className="text-xl sm:text-2xl font-black">
+                Atlas Telemetry &amp; Expense Report
+              </h1>
+              <p className="text-xs text-slate-600 mt-1">
+                Vehicle:{" "}
+                <strong>{activeVehicle?.name || "All Vehicles"}</strong> (
+                {activeVehicle?.plate || "N/A"}) • Driver:{" "}
+                {owner.fullName || "Owner"} • Filter: {filterType.toUpperCase()}{" "}
+                ({filteredLogs.length} entries)
+              </p>
+            </div>
+
+            <div className="overflow-x-auto border border-slate-200 rounded-xl">
+              <table className="w-full border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-100 text-slate-700 text-[10px] uppercase tracking-wider">
+                    <th className="p-2.5 text-left">Date &amp; Time</th>
+                    <th className="p-2.5 text-left">Category</th>
+                    <th className="p-2.5 text-left">Vendor &amp; Details</th>
+                    <th className="p-2.5 text-right">Odometer</th>
+                    <th className="p-2.5 text-right">Fuel</th>
+                    <th className="p-2.5 text-right">Mileage</th>
+                    <th className="p-2.5 text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {filteredLogs.map((l) => (
+                    <tr key={l.id}>
+                      <td className="p-2.5 whitespace-nowrap">
+                        {formatLogDateTime(l)}
+                      </td>
+                      <td className="p-2.5">
+                        <strong>{l.category}</strong>
+                        {l.type === "fuel"
+                          ? ` (${l.is_full_tank === false ? "Partial" : "Full Tank"})`
+                          : ""}
+                      </td>
+                      <td className="p-2.5">{l.notes || l.category}</td>
+                      <td className="p-2.5 text-right tabular-nums whitespace-nowrap">
+                        {l.odo_reading
+                          ? `${l.odo_reading.toLocaleString()} km`
+                          : "—"}
+                      </td>
+                      <td className="p-2.5 text-right tabular-nums whitespace-nowrap">
+                        {l.fuel_liters ? `${l.fuel_liters} L` : "—"}
+                      </td>
+                      <td className="p-2.5 text-right tabular-nums whitespace-nowrap">
+                        {l.type === "fuel"
+                          ? l.is_full_tank === false
+                            ? "Partial"
+                            : l.calculated_mileage
+                              ? `${l.calculated_mileage} km/l`
+                              : "—"
+                          : "—"}
+                      </td>
+                      <td className="p-2.5 text-right font-bold tabular-nums whitespace-nowrap">
+                        {l.amount > 0
+                          ? `₹${l.amount.toLocaleString()}`
+                          : "Logged"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="text-right text-sm font-black tabular-nums">
+              Total Spend: ₹{filteredTotal.toLocaleString()}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* 12-Month Mileage & Fuel Modal */}
       {isYearGraphOpen && (
         <div
           onClick={() => setIsYearGraphOpen(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm print:hidden"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -1619,7 +1666,7 @@ function LogsContent() {
       {isYearExpenseOpen && (
         <div
           onClick={() => setIsYearExpenseOpen(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm print:hidden"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -1865,7 +1912,7 @@ function LogsContent() {
       )}
 
       {editingEntry && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-sm print:hidden">
           <div className="glass-modal w-full max-w-md p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div>
