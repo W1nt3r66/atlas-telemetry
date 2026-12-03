@@ -449,6 +449,17 @@ interface AppContextType {
   syncStatus: "signed_out" | "syncing" | "synced" | "error";
   lastError: string | null;
   signInWithGoogle: () => Promise<void>;
+  signInWithPassword: (
+    email: string,
+    password: string,
+  ) => Promise<{ error?: string }>;
+  signInWithSyncId: (
+    syncId: string,
+    pinOrPassword: string,
+  ) => Promise<{ error?: string }>;
+  signInWithPasskey: () => Promise<{ error?: string }>;
+  updateAccountPassword: (newPassword: string) => Promise<{ error?: string }>;
+  registerPasskey: () => Promise<{ error?: string }>;
   signOut: () => Promise<void>;
   vehicles: Vehicle[];
   activeVehicle: Vehicle | null;
@@ -766,6 +777,128 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const signInWithPassword = async (
+    emailInput: string,
+    passwordInput: string,
+  ): Promise<{ error?: string }> => {
+    if (!supabase) {
+      return { error: "Supabase is not configured." };
+    }
+    const cleanEmail = emailInput.trim().toLowerCase();
+    if (!cleanEmail || !passwordInput) {
+      return { error: "Enter both your email and password." };
+    }
+    setSyncStatus("syncing");
+    const { error } = await supabase.auth.signInWithPassword({
+      email: cleanEmail,
+      password: passwordInput,
+    });
+    if (error) {
+      setSyncStatus("signed_out");
+      return { error: error.message };
+    }
+    return {};
+  };
+
+  const signInWithSyncId = async (
+    syncIdInput: string,
+    pinOrPassword: string,
+  ): Promise<{ error?: string }> => {
+    if (!supabase) {
+      return { error: "Supabase is not configured." };
+    }
+    const cleanSyncId = syncIdInput.trim().toUpperCase();
+    if (!cleanSyncId || !pinOrPassword) {
+      return { error: "Enter your Atlas Sync ID and PIN / Password." };
+    }
+    setSyncStatus("syncing");
+
+    const { data: resolvedEmail, error: rpcError } = await supabase.rpc(
+      "resolve_sync_id_email",
+      { p_sync_id: cleanSyncId },
+    );
+
+    if (rpcError) {
+      setSyncStatus("signed_out");
+      return {
+        error:
+          "Sync ID lookup is not enabled in Supabase yet. Run the resolve_sync_id_email SQL function first.",
+      };
+    }
+
+    if (!resolvedEmail || typeof resolvedEmail !== "string") {
+      setSyncStatus("signed_out");
+      return { error: `No Atlas account found for Sync ID "${cleanSyncId}".` };
+    }
+
+    const { error: signInErr } = await supabase.auth.signInWithPassword({
+      email: resolvedEmail,
+      password: pinOrPassword,
+    });
+
+    if (signInErr) {
+      setSyncStatus("signed_out");
+      return { error: signInErr.message };
+    }
+    return {};
+  };
+
+  const signInWithPasskey = async (): Promise<{ error?: string }> => {
+    if (!supabase) {
+      return { error: "Supabase is not configured." };
+    }
+    const authAny = supabase.auth as any;
+    if (typeof authAny.signInWithPasskey !== "function") {
+      return {
+        error: "Passkey authentication is unavailable in this browser.",
+      };
+    }
+    setSyncStatus("syncing");
+    const { error } = await authAny.signInWithPasskey();
+    if (error) {
+      setSyncStatus("signed_out");
+      return { error: error.message };
+    }
+    return {};
+  };
+
+  const updateAccountPassword = async (
+    newPassword: string,
+  ): Promise<{ error?: string }> => {
+    if (!supabase || !user) {
+      return { error: "Sign in first to set a password or PIN." };
+    }
+    if (newPassword.length < 6) {
+      return { error: "Password / PIN must be at least 6 characters." };
+    }
+    const { error } = await supabase.auth.updateUser({
+      password: newPassword,
+    });
+    if (error) {
+      return { error: error.message };
+    }
+    return {};
+  };
+
+  const registerPasskey = async (): Promise<{ error?: string }> => {
+    if (!supabase || !user) {
+      return { error: "Sign in first to register a passkey." };
+    }
+    const authAny = supabase.auth as any;
+    if (typeof authAny.registerPasskey !== "function") {
+      return {
+        error: "Passkey registration is unavailable in this browser.",
+      };
+    }
+    const { error } = await authAny.registerPasskey({
+      friendlyName: `${owner.fullName || "Atlas"} (${navigator.platform || "Device"})`,
+    });
+    if (error) {
+      return { error: error.message };
+    }
+    return {};
+  };
+
   const signOut = async () => {
     try {
       if (supabase) {
@@ -969,6 +1102,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         syncStatus,
         lastError,
         signInWithGoogle,
+        signInWithPassword,
+        signInWithSyncId,
+        signInWithPasskey,
+        updateAccountPassword,
+        registerPasskey,
         signOut,
         vehicles,
         activeVehicle,
