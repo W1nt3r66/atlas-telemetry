@@ -643,10 +643,7 @@ function LogsContent() {
   };
 
   const handleNativePrint = () => {
-    setIsReportPreviewOpen(false);
-    window.setTimeout(() => {
-      window.print();
-    }, 120);
+    window.print();
   };
 
   const filteredTotal = filteredLogs.reduce(
@@ -1359,7 +1356,7 @@ function LogsContent() {
 
       {/* In-App Printable Report Overlay with Back & Native Print bar at top below navbar */}
       {isReportPreviewOpen && (
-        <div className="fixed inset-0 z-[100] bg-white text-slate-900 overflow-y-auto pt-16 pb-24 print:static print:overflow-visible print:pt-0 print:pb-0">
+        <div className="fixed inset-0 z-[100] bg-white text-slate-900 overflow-y-auto pt-16 pb-24 print:static print:inset-auto print:overflow-visible print:pt-0 print:pb-0 print:bg-white print:text-slate-900">
           <div className="max-w-4xl mx-auto px-4 sm:px-8 space-y-4">
             <div className="flex items-center justify-between gap-3 py-2.5 px-3.5 rounded-2xl bg-slate-900 text-white shadow print:hidden">
               <button
