@@ -6,6 +6,7 @@ import React, {
   useState,
   useEffect,
   useCallback,
+  useRef,
 } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { User } from "@supabase/supabase-js";
@@ -465,6 +466,7 @@ interface AppContextType {
   initialDataLoaded: boolean;
   syncStatus: "signed_out" | "syncing" | "synced" | "error";
   lastError: string | null;
+  entrySavedToast: string | null;
   signInWithGoogle: () => Promise<void>;
   signInWithPassword: (
     email: string,
@@ -509,6 +511,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     "signed_out" | "syncing" | "synced" | "error"
   >("signed_out");
   const [lastError, setLastError] = useState<string | null>(null);
+  const [entrySavedToast, setEntrySavedToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [rawGarageBlob, setRawGarageBlob] = useState<any>({});
 
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
@@ -516,6 +520,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [owner, setOwner] = useState<OwnerProfile>(EMPTY_OWNER);
   const isDemoMode = !isSupabaseConfigured || !user;
+
+  const triggerEntrySavedToast = useCallback((message = "Entry saved") => {
+    setEntrySavedToast(message);
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = setTimeout(() => {
+      setEntrySavedToast(null);
+      toastTimerRef.current = null;
+    }, 2500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     purgeStaleEntryDrafts();
@@ -971,6 +994,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const updatedLogs = recalculateAllFuelMileages([newLog, ...logs], vehicles);
     setLogs(updatedLogs);
     localStorage.setItem("atlas_logs", JSON.stringify(updatedLogs));
+    triggerEntrySavedToast("Entry saved");
 
     const isOilEntry =
       entry.type === "service" &&
@@ -1128,6 +1152,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         initialDataLoaded,
         syncStatus,
         lastError,
+        entrySavedToast,
         signInWithGoogle,
         signInWithPassword,
         signInWithSyncId,

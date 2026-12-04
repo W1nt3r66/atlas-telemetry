@@ -152,15 +152,19 @@ const TELEMETRY_DOT: Record<LogEntry["type"], string> = {
   wash: "#f59e0b",
 };
 
-function getAddedOrderTimestamp(log: LogEntry): number {
+function getInsertionOrderRank(log: LogEntry): number {
   const rawCreated = (log as LogEntry & { created_at?: string | null })
     .created_at;
   if (rawCreated) {
     const ts = Date.parse(rawCreated);
     if (!Number.isNaN(ts)) return ts;
   }
-  const numericId = Number(log.id);
-  if (!Number.isNaN(numericId) && numericId > 0) return numericId;
+  const idStr = String(log.id || "");
+  const match = idStr.match(/(\d+)$/);
+  if (match) {
+    const num = Number(match[1]);
+    if (!Number.isNaN(num) && num > 0) return num;
+  }
   return 0;
 }
 
@@ -588,14 +592,14 @@ function ClusterDial({
         );
       })}
 
-<div className="absolute bottom-4 sm:bottom-1.5 flex flex-col items-center pointer-events-none">
-  <span className="text-xl sm:text-[23px] font-black tabular-nums tracking-tight leading-none text-[var(--text-main)]">
-    {displayValue}
-  </span>
-  <div className="text-[10px] font-extrabold uppercase tracking-[0.15em] -mt-0.5 whitespace-nowrap text-[var(--text-main)]">
-    {subLabel}
-  </div>
-</div>
+      <div className="absolute bottom-4 sm:bottom-1.5 flex flex-col items-center pointer-events-none">
+        <span className="text-xl sm:text-[23px] font-black tabular-nums tracking-tight leading-none text-[var(--text-main)]">
+          {displayValue}
+        </span>
+        <div className="text-[10px] font-extrabold uppercase tracking-[0.15em] -mt-0.5 whitespace-nowrap text-[var(--text-main)]">
+          {subLabel}
+        </div>
+      </div>
     </div>
   );
 }
@@ -616,6 +620,7 @@ export default function DashboardPage() {
     addLog,
     deleteLog,
     owner,
+    entrySavedToast,
   } = useApp();
   const { enhancedTheme } = useDashboardTheme();
   const liveWeather = useLiveWashWeather();
@@ -759,19 +764,16 @@ export default function DashboardPage() {
     ? logs.filter((l) => l.vehicle_id === activeVehicle.id)
     : [];
 
+  // Strictly insertion order (most recently added first), capped at last 5 entries
   const lastFiveAddedLogs = useMemo(() => {
     if (!activeVehicle) return [];
     const matching = logs.filter((l) => l.vehicle_id === activeVehicle.id);
-    const hasTimestamps = matching.some((l) => getAddedOrderTimestamp(l) > 0);
-    if (!hasTimestamps) {
-      return matching.slice(0, 5);
-    }
     return [...matching]
       .map((item, index) => ({ item, index }))
       .sort((a, b) => {
-        const tsA = getAddedOrderTimestamp(a.item);
-        const tsB = getAddedOrderTimestamp(b.item);
-        if (tsB !== tsA) return tsB - tsA;
+        const rankA = getInsertionOrderRank(a.item);
+        const rankB = getInsertionOrderRank(b.item);
+        if (rankB !== rankA) return rankB - rankA;
         return a.index - b.index;
       })
       .slice(0, 5)
@@ -1157,6 +1159,17 @@ export default function DashboardPage() {
 
   return (
     <div className="w-full max-w-full overflow-hidden">
+      {entrySavedToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-16 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-full bg-emerald-600 text-white text-xs font-black shadow-lg flex items-center gap-1.5 pointer-events-none"
+        >
+          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+          <span>{entrySavedToast}</span>
+        </div>
+      )}
+
       <div
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}

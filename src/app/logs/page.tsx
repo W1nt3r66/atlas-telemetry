@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, Suspense } from "react";
+import React, { useState, useEffect, useMemo, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useApp, LogEntry } from "@/context/AppContext";
 import { useDashboardTheme } from "@/hooks/useDashboardTheme";
@@ -34,6 +34,22 @@ function formatLogDateTime(entry: LogEntry): string {
     }
   }
   return entry.date;
+}
+
+function compareLogsDateWise(a: LogEntry, b: LogEntry): number {
+  const dateCmp = String(b.date || "").localeCompare(String(a.date || ""));
+  if (dateCmp !== 0) return dateCmp;
+
+  const odoDiff = Number(b.odo_reading || 0) - Number(a.odo_reading || 0);
+  if (odoDiff !== 0) return odoDiff;
+
+  const createdA = a.created_at ? Date.parse(a.created_at) : 0;
+  const createdB = b.created_at ? Date.parse(b.created_at) : 0;
+  if (!Number.isNaN(createdA) && !Number.isNaN(createdB) && createdB !== createdA) {
+    return createdB - createdA;
+  }
+
+  return 0;
 }
 
 const CATEGORY_THEME: Record<
@@ -278,9 +294,13 @@ function LogsContent() {
     await updateLog(entry.id, { is_full_tank: nextFull });
   };
 
-  const vehicleLogs = activeVehicle
-    ? logs.filter((l) => l.vehicle_id === activeVehicle.id)
-    : logs;
+  // Strictly date-wise order for Activity Ledger (backdated entries appear in date order)
+  const vehicleLogs = useMemo(() => {
+    const base = activeVehicle
+      ? logs.filter((l) => l.vehicle_id === activeVehicle.id)
+      : logs;
+    return [...base].sort(compareLogsDateWise);
+  }, [logs, activeVehicle]);
 
   const filteredLogs =
     filterType === "all"
