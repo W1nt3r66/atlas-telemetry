@@ -61,7 +61,7 @@ const VALID_LIVERIES: ClusterLiveryId[] = [
 ];
 
 // Set to true to preview all telltale icons in their marked spots
-const PREVIEW_CLUSTER_TELLTALES = true;
+const PREVIEW_CLUSTER_TELLTALES = false;
 
 function ExhaustSystemIcon({ className = "" }: { className?: string }) {
   return (
