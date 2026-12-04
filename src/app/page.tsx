@@ -69,17 +69,30 @@ function ExhaustSystemIcon({ className = "" }: { className?: string }) {
       viewBox="1 5 22 14"
       fill="none"
       stroke="currentColor"
-      strokeWidth="2.2"
+      strokeWidth="1."
       strokeLinecap="round"
       strokeLinejoin="round"
       className={className}
       aria-hidden="true"
     >
-      <path d="M2 14h3" />
-      <rect x="5" y="11" width="9" height="6" rx="1.8" />
-      <path d="M14 14h3.5l2.5 2.5" />
-      <path d="M18.5 9.5a2.2 2.2 0 0 1 2.2 2.2" />
-      <path d="M20.5 7a4 4 0 0 1 2.2 3.5" />
+      <path d="M2 14h3" vectorEffect="non-scaling-stroke" />
+      <rect
+        x="5"
+        y="11"
+        width="9"
+        height="6"
+        rx="1.2"
+        vectorEffect="non-scaling-stroke"
+      />
+      <path d="M14 14h3.5l2.5 2.5" vectorEffect="non-scaling-stroke" />
+      <path
+        d="M18.5 9.5a2.2 2.2 0 0 1 2.2 2.2"
+        vectorEffect="non-scaling-stroke"
+      />
+      <path
+        d="M20.5 7a4 4 0 0 1 2.2 3.5"
+        vectorEffect="non-scaling-stroke"
+      />
     </svg>
   );
 }
@@ -320,7 +333,7 @@ function TelltaleIcon({ item }: { item: TelltaleIndicator }) {
   const Icon = item.icon;
   const sizeClass =
     item.key === "pucc"
-      ? "w-3.5 h-3.5 sm:w-4 sm:h-4"
+      ? "w-3 h-3 sm:w-3 sm:h-3"
       : "w-2.5 h-2.5 sm:w-3 sm:h-3";
 
   return (
@@ -346,6 +359,8 @@ function ClusterDial({
   enhancedTheme,
   isDark,
   telltales = [],
+  tickIntervals = 30,
+  majorEvery = 5,
 }: {
   uid: string;
   numericValue: number;
@@ -358,6 +373,8 @@ function ClusterDial({
   enhancedTheme: boolean;
   isDark: boolean;
   telltales?: TelltaleIndicator[];
+  tickIntervals?: number;
+  majorEvery?: number;
 }) {
   const dialCx = 110;
   const dialCy = 95;
@@ -371,7 +388,7 @@ function ClusterDial({
   const outerTickR = 95;
   const majorTickInnerR = 82;
   const minorTickInnerR = 88;
-  const labelR = 62;
+  const labelR = 67;
   const innerArcR = 49;
 
   const neonRed = "#ef4444";
@@ -426,9 +443,10 @@ function ClusterDial({
           </filter>
         </defs>
 
-        {Array.from({ length: 31 }).map((_, idx) => {
-          const angle = startAngle + (idx / 30) * totalSweep;
-          const isMajor = idx % 5 === 0;
+        {Array.from({ length: tickIntervals + 1 }).map((_, idx) => {
+          const stepRatio = idx / tickIntervals;
+          const angle = startAngle + stepRatio * totalSweep;
+          const isMajor = idx % majorEvery === 0;
           const pOuter = polarToCartesian(dialCx, dialCy, outerTickR, angle);
           const pInner = polarToCartesian(
             dialCx,
@@ -436,7 +454,7 @@ function ClusterDial({
             isMajor ? majorTickInnerR : minorTickInnerR,
             angle,
           );
-          const isLit = idx / 30 <= ratio;
+          const isLit = stepRatio <= ratio;
 
           return (
             <line
@@ -447,7 +465,7 @@ function ClusterDial({
               y2={pOuter.y}
               stroke={isLit ? tickActiveColor : "currentColor"}
               strokeOpacity={isLit ? 0.96 : isMajor ? 0.48 : 0.24}
-              strokeWidth={isMajor ? 2.2 : 1.2}
+              strokeWidth={isMajor ? 2.5 : 1.5}
               strokeLinecap="round"
             />
           );
@@ -463,10 +481,10 @@ function ClusterDial({
               y={pos.y}
               textAnchor="middle"
               dominantBaseline="central"
-              fontSize="9"
+              fontSize="10"
               fontWeight="800"
               fill="currentColor"
-              fillOpacity="0.74"
+              fillOpacity=".80"
             >
               {val}
             </text>
@@ -478,7 +496,7 @@ function ClusterDial({
           fill="none"
           stroke="currentColor"
           strokeOpacity="0.16"
-          strokeWidth="3.5"
+          strokeWidth="3"
           strokeLinecap="round"
         />
 
@@ -488,7 +506,7 @@ function ClusterDial({
             fill="none"
             stroke={innerArcStroke}
             strokeOpacity={isDark ? 0.92 : 0.85}
-            strokeWidth="3.5"
+            strokeWidth="3"
             strokeLinecap="butt"
             filter={
               isDark && enhancedTheme ? `url(#neonGlow-${uid})` : undefined
@@ -498,7 +516,7 @@ function ClusterDial({
 
         <text
           x={dialCx}
-          y={dialCy + 14}
+          y={dialCy + 12}
           textAnchor="middle"
           dominantBaseline="central"
           fontSize="14"
@@ -520,7 +538,7 @@ function ClusterDial({
           y2={coreEnd.y}
           stroke="#ffffff"
           strokeOpacity="0.88"
-          strokeWidth="1.05"
+          strokeWidth=".95"
           strokeLinecap="round"
         />
       </svg>
@@ -529,7 +547,7 @@ function ClusterDial({
         const pt = polarToCartesian(
           dialCx,
           dialCy,
-          item.radius ?? 35,
+          item.radius ?? 26,
           item.angleDeg,
         );
         const leftPct = (pt.x / 220) * 100;
@@ -548,11 +566,11 @@ function ClusterDial({
         );
       })}
 
-      <div className="absolute bottom-1 sm:bottom-1.5 flex flex-col items-center pointer-events-none">
+      <div className="absolute bottom-1.5 sm:bottom-1.5 flex flex-col items-center pointer-events-none">
         <span className="text-xl sm:text-[23px] font-black tabular-nums tracking-tight leading-none text-[var(--text-main)]">
           {displayValue}
         </span>
-        <div className="text-[9px] font-extrabold uppercase tracking-[0.15em] mt-0.5 whitespace-nowrap text-[var(--text-main)]">
+        <div className="text-[9.8px] font-extrabold uppercase tracking-[0.15em] mt-0.5 whitespace-nowrap text-[var(--text-main)]">
           {subLabel}
         </div>
       </div>
@@ -895,7 +913,7 @@ export default function DashboardPage() {
             severity: washRed ? "red" : "amber",
             icon: Droplets,
             angleDeg: -68,
-            radius: 34,
+            radius: 30,
           },
         ]
       : [];
@@ -919,8 +937,8 @@ export default function DashboardPage() {
         label: pucRed ? "PUCC urgent (<=5d)" : "PUCC due (<=15d)",
         severity: pucRed ? "red" : "amber",
         icon: ExhaustSystemIcon,
-        angleDeg: -52,
-        radius: 35,
+        angleDeg: -85,
+        radius: 30,
       });
     }
     if (insRed || insAmber) {
@@ -929,8 +947,8 @@ export default function DashboardPage() {
         label: insRed ? "Insurance urgent (<=7d)" : "Insurance due (<=30d)",
         severity: insRed ? "red" : "amber",
         icon: FileText,
-        angleDeg: 44,
-        radius: 35,
+        angleDeg: 40,
+        radius: 30,
       });
     }
     return list;
@@ -1431,6 +1449,8 @@ export default function DashboardPage() {
                 numericValue={estimatedRangeKm}
                 maxScale={800}
                 ticks={[0, 200, 400, 600, 800]}
+                tickIntervals={24}
+                majorEvery={6}
                 displayValue={
                   estimatedRangeKm > 0 ? `${estimatedRangeKm}` : "0"
                 }
