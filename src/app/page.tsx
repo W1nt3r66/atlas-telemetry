@@ -153,16 +153,19 @@ const TELEMETRY_DOT: Record<LogEntry["type"], string> = {
 };
 
 function getInsertionOrderRank(log: LogEntry): number {
-  const idStr = String(log.id || "");
-  const idMatch = idStr.match(/(\d{10,})$/);
-  const idTs = idMatch ? Number(idMatch[1]) : 0;
-
   const rawCreated = (log as LogEntry & { created_at?: string | null })
     .created_at;
-  const createdTs = rawCreated ? Date.parse(rawCreated) : 0;
-  const validCreatedTs = !Number.isNaN(createdTs) ? createdTs : 0;
-
-  return Math.max(validCreatedTs, idTs);
+  if (rawCreated) {
+    const ts = Date.parse(rawCreated);
+    if (!Number.isNaN(ts) && ts > 0) return ts;
+  }
+  const idStr = String(log.id || "");
+  const idMatch = idStr.match(/(\d{10,})/);
+  if (idMatch) {
+    const idTs = Number(idMatch[1]);
+    if (!Number.isNaN(idTs) && idTs > 0) return idTs;
+  }
+  return 0;
 }
 
 function polarToCartesian(cx: number, cy: number, r: number, angleDeg: number) {
@@ -617,7 +620,6 @@ export default function DashboardPage() {
     addLog,
     deleteLog,
     owner,
-    entrySavedToast,
   } = useApp();
   const { enhancedTheme } = useDashboardTheme();
   const liveWeather = useLiveWashWeather();
@@ -766,15 +768,12 @@ export default function DashboardPage() {
     if (!activeVehicle) return [];
     const matching = logs.filter((l) => l.vehicle_id === activeVehicle.id);
     return [...matching]
-      .map((item, index) => ({ item, index }))
       .sort((a, b) => {
-        const rankA = getInsertionOrderRank(a.item);
-        const rankB = getInsertionOrderRank(b.item);
-        if (rankB !== rankA) return rankB - rankA;
-        return a.index - b.index;
+        const rankA = getInsertionOrderRank(a);
+        const rankB = getInsertionOrderRank(b);
+        return rankB - rankA;
       })
-      .slice(0, 5)
-      .map(({ item }) => item);
+      .slice(0, 5);
   }, [logs, activeVehicle]);
 
   const fuelLogs = vLogs.filter((l) => l.type === "fuel");
@@ -1156,17 +1155,6 @@ export default function DashboardPage() {
 
   return (
     <div className="w-full max-w-full overflow-hidden">
-      {entrySavedToast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed top-20 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-full bg-emerald-600 text-white text-xs font-black shadow-lg flex items-center gap-1.5 pointer-events-none"
-        >
-          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-          <span>{entrySavedToast}</span>
-        </div>
-      )}
-
       <div
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}

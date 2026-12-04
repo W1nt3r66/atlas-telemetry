@@ -17,6 +17,7 @@ import {
   getSavedVehicleAvatar,
   saveVehicleAvatar,
 } from "@/components/VehicleAvatar";
+import { CheckCircle2 } from "lucide-react";
 
 export type PowertrainType =
   | "Petrol"
@@ -1187,6 +1188,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         isDemoMode,
       }}
     >
+      {entrySavedToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-20 left-1/2 -translate-x-1/2 z-[80] px-4 py-2 rounded-full bg-emerald-600 text-white text-xs font-black shadow-lg flex items-center gap-1.5 pointer-events-none"
+        >
+          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+          <span>{entrySavedToast}</span>
+        </div>
+      )}
       {children}
     </AppContext.Provider>
   );
