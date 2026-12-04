@@ -513,7 +513,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   >("signed_out");
   const [lastError, setLastError] = useState<string | null>(null);
   const [entrySavedToast, setEntrySavedToast] = useState<string | null>(null);
-  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [isEntrySavedVisible, setIsEntrySavedVisible] = useState<boolean>(false);
+  const toastRafRef = useRef<number | null>(null);
+  const toastFadeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastUnmountTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
   const [rawGarageBlob, setRawGarageBlob] = useState<any>({});
 
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
@@ -522,24 +527,52 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [owner, setOwner] = useState<OwnerProfile>(EMPTY_OWNER);
   const isDemoMode = !isSupabaseConfigured || !user;
 
-  const triggerEntrySavedToast = useCallback((message = "Entry saved") => {
-    setEntrySavedToast(message);
-    if (toastTimerRef.current) {
-      clearTimeout(toastTimerRef.current);
+  const clearToastTimers = useCallback(() => {
+    if (toastRafRef.current !== null) {
+      cancelAnimationFrame(toastRafRef.current);
+      toastRafRef.current = null;
     }
-    toastTimerRef.current = setTimeout(() => {
-      setEntrySavedToast(null);
-      toastTimerRef.current = null;
-    }, 2500);
+    if (toastFadeTimerRef.current) {
+      clearTimeout(toastFadeTimerRef.current);
+      toastFadeTimerRef.current = null;
+    }
+    if (toastUnmountTimerRef.current) {
+      clearTimeout(toastUnmountTimerRef.current);
+      toastUnmountTimerRef.current = null;
+    }
   }, []);
+
+  const triggerEntrySavedToast = useCallback(
+    (message = "Entry saved") => {
+      clearToastTimers();
+      setEntrySavedToast(message);
+      setIsEntrySavedVisible(false);
+
+      toastRafRef.current = requestAnimationFrame(() => {
+        toastRafRef.current = requestAnimationFrame(() => {
+          setIsEntrySavedVisible(true);
+          toastRafRef.current = null;
+        });
+      });
+
+      toastFadeTimerRef.current = setTimeout(() => {
+        setIsEntrySavedVisible(false);
+        toastFadeTimerRef.current = null;
+      }, 2150);
+
+      toastUnmountTimerRef.current = setTimeout(() => {
+        setEntrySavedToast(null);
+        toastUnmountTimerRef.current = null;
+      }, 2500);
+    },
+    [clearToastTimers],
+  );
 
   useEffect(() => {
     return () => {
-      if (toastTimerRef.current) {
-        clearTimeout(toastTimerRef.current);
-      }
+      clearToastTimers();
     };
-  }, []);
+  }, [clearToastTimers]);
 
   useEffect(() => {
     purgeStaleEntryDrafts();
@@ -1192,7 +1225,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         <div
           role="status"
           aria-live="polite"
-          className="fixed top-20 left-1/2 -translate-x-1/2 z-[80] px-4 py-2 rounded-full bg-emerald-600 text-white text-xs font-black shadow-lg flex items-center gap-1.5 pointer-events-none"
+          style={{
+            opacity: isEntrySavedVisible ? 1 : 0,
+            transform: isEntrySavedVisible
+              ? "translate(-50%, 0px) scale(1)"
+              : "translate(-50%, -10px) scale(0.97)",
+            transition:
+              "opacity 320ms cubic-bezier(0.22, 1, 0.36, 1), transform 340ms cubic-bezier(0.22, 1, 0.36, 1)",
+          }}
+          className="fixed top-20 left-1/2 z-[80] px-4 py-2 rounded-full bg-emerald-600 text-white text-xs font-black shadow-lg flex items-center gap-1.5 pointer-events-none will-change-transform"
         >
           <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
           <span>{entrySavedToast}</span>
