@@ -444,7 +444,7 @@ function ClusterDial({
   const coreEnd = polarToCartesian(dialCx, dialCy, outerTickR - 4, needleAngle);
 
   return (
-    <div className="relative flex-1 min-w-0 max-w-[196px] h-40 sm:h-44 flex items-center justify-center self-center">
+    <div className="relative flex-1 min-w-0 max-w-[196px] h-44 flex items-center justify-center self-center my-auto">
       <svg viewBox="0 0 220 156" className="w-full h-full overflow-visible">
         <defs>
           <filter
@@ -541,18 +541,6 @@ function ClusterDial({
           />
         )}
 
-        <text
-          x={dialCx}
-          y={dialCy + 12}
-          textAnchor="middle"
-          dominantBaseline="central"
-          fontSize="14"
-          fontWeight="800"
-          className="fill-[#025cbc] dark:fill-[#3898ec]"
-        >
-          {unitLabel}
-        </text>
-
         <polygon
           points={bladePolygon}
           fill={needleColor}
@@ -569,6 +557,13 @@ function ClusterDial({
           strokeLinecap="round"
         />
       </svg>
+
+      <div
+        style={{ left: "50%", top: "68.6%" }}
+        className="pointer-events-none select-none -translate-x-1/2 -translate-y-1/2 absolute z-10 text-xs sm:text-sm font-extrabold leading-none text-[#025cbc] dark:text-[#3898ec]"
+      >
+        {unitLabel}
+      </div>
 
       {telltales.map((item) => {
         const pt = polarToCartesian(
@@ -593,7 +588,7 @@ function ClusterDial({
         );
       })}
 
-      <div className="absolute bottom-1.5 sm:bottom-1.5 flex flex-col items-center pointer-events-none">
+      <div className="absolute bottom-2 sm:bottom-1.5 flex flex-col items-center pointer-events-none">
         <span className="text-xl sm:text-[23px] font-black tabular-nums tracking-tight leading-none text-[var(--text-main)]">
           {displayValue}
         </span>
@@ -1430,7 +1425,7 @@ export default function DashboardPage() {
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
             <Link
               href={user ? "/logs?filter=fuel" : "/"}
-              className="sm:col-span-6 flex items-center justify-center gap-0 px-1.5 py-2.5 sm:px-2.5 sm:py-3 rounded-2xl bg-[var(--accent-secondary)] border border-[var(--border-color)] hover:brightness-105 transition-all min-w-0"
+              className="sm:col-span-6 flex items-center justify-center gap-0 px-1.5 py-4 sm:px-2.5 sm:py-3 rounded-2xl bg-[var(--accent-secondary)] border border-[var(--border-color)] hover:brightness-105 transition-all min-w-0"
             >
               <ClusterDial
                 uid="avg"
@@ -1446,7 +1441,7 @@ export default function DashboardPage() {
                 telltales={leftGaugeTelltales}
               />
 
-              <div className="flex flex-col items-center justify-center text-center px-0.5 self-center shrink-0 tabular-nums -mx-1.5 z-10">
+              <div className="flex flex-col items-center justify-center text-center px-0.5 self-center my-auto shrink-0 tabular-nums -mx-1.5 z-10">
                 {centerTopTelltale && (
                   <div
                     title={centerTopTelltale.label}
