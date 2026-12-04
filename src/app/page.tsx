@@ -300,19 +300,19 @@ function ClusterDial({
   enhancedTheme: boolean;
 }) {
   const dialCx = 110;
-  const dialCy = 96;
-  const startAngle = -112;
-  const endAngle = 112;
+  const dialCy = 98;
+  const startAngle = -114;
+  const endAngle = 114;
   const totalSweep = endAngle - startAngle;
   const safeMax = Math.max(1, maxScale);
   const ratio = Math.min(1, Math.max(0, numericValue / safeMax));
   const needleAngle = startAngle + ratio * totalSweep;
 
-  const outerTickR = 89;
-  const majorTickInnerR = 78;
-  const minorTickInnerR = 83;
-  const labelR = 65;
-  const innerArcR = 50;
+  const outerTickR = 92;
+  const majorTickInnerR = 80;
+  const minorTickInnerR = 85.5;
+  const labelR = 67;
+  const innerArcR = 52;
 
   const neonRed = "#ef4444";
   const activeColor = enhancedTheme ? neonRed : needleColor;
@@ -335,17 +335,18 @@ function ClusterDial({
         )
       : "";
 
-  const needleTip = polarToCartesian(
-    dialCx,
-    dialCy,
-    outerTickR - 1,
-    needleAngle,
-  );
-  const needleTail = polarToCartesian(dialCx, dialCy, 14, needleAngle + 180);
+  const tipPt = polarToCartesian(dialCx, dialCy, outerTickR, needleAngle);
+  const baseLeftPt = polarToCartesian(dialCx, dialCy, 2.4, needleAngle - 90);
+  const baseRightPt = polarToCartesian(dialCx, dialCy, 2.4, needleAngle + 90);
+  const tipLeftPt = polarToCartesian(tipPt.x, tipPt.y, 0.5, needleAngle - 90);
+  const tipRightPt = polarToCartesian(tipPt.x, tipPt.y, 0.5, needleAngle + 90);
+
+  const bladePolygon = `${baseLeftPt.x.toFixed(2)},${baseLeftPt.y.toFixed(2)} ${tipLeftPt.x.toFixed(2)},${tipLeftPt.y.toFixed(2)} ${tipRightPt.x.toFixed(2)},${tipRightPt.y.toFixed(2)} ${baseRightPt.x.toFixed(2)},${baseRightPt.y.toFixed(2)}`;
+  const coreEnd = polarToCartesian(dialCx, dialCy, outerTickR - 4, needleAngle);
 
   return (
-    <div className="relative w-36 sm:w-40 h-32 sm:h-36 flex items-center justify-center shrink-0">
-      <svg viewBox="0 0 220 148" className="w-full h-full overflow-visible">
+    <div className="relative flex-1 min-w-0 max-w-[176px] h-36 sm:h-40 flex items-center justify-center">
+      <svg viewBox="0 0 220 152" className="w-full h-full overflow-visible">
         <defs>
           <filter
             id={`neonGlow-${uid}`}
@@ -355,11 +356,11 @@ function ClusterDial({
             height="190%"
           >
             <feGaussianBlur
-              stdDeviation={enhancedTheme ? "3" : "1.6"}
+              stdDeviation={enhancedTheme ? "2.8" : "1.4"}
               result="blur1"
             />
             <feGaussianBlur
-              stdDeviation={enhancedTheme ? "6" : "2.2"}
+              stdDeviation={enhancedTheme ? "5.5" : "2.0"}
               result="blur2"
             />
             <feMerge>
@@ -437,25 +438,21 @@ function ClusterDial({
           />
         )}
 
-        <line
-          x1={needleTail.x}
-          y1={needleTail.y}
-          x2={needleTip.x}
-          y2={needleTip.y}
-          stroke={needleColor}
-          strokeWidth="3.6"
-          strokeLinecap="round"
+        <polygon
+          points={bladePolygon}
+          fill={needleColor}
           filter={`url(#neonGlow-${uid})`}
         />
-        <circle
-          cx={dialCx}
-          cy={dialCy}
-          r="5"
-          fill={enhancedTheme ? "#090d12" : "#ffffff"}
-          stroke={needleColor}
-          strokeWidth="2.4"
+        <line
+          x1={dialCx}
+          y1={dialCy}
+          x2={coreEnd.x}
+          y2={coreEnd.y}
+          stroke="#ffffff"
+          strokeOpacity="0.88"
+          strokeWidth="1.05"
+          strokeLinecap="round"
         />
-        <circle cx={dialCx} cy={dialCy} r="2" fill="#ffffff" />
       </svg>
 
       <div className="absolute bottom-2 sm:bottom-2.5 text-center pointer-events-none">
@@ -463,7 +460,7 @@ function ClusterDial({
           {displayValue}
         </div>
         <div
-          className={`text-[8.5px] font-extrabold uppercase tracking-[0.18em] mt-0.5 ${
+          className={`text-[8.5px] font-extrabold uppercase tracking-[0.16em] mt-0.5 ${
             enhancedTheme ? "text-red-400" : "text-[var(--text-muted)]"
           }`}
         >
@@ -674,9 +671,17 @@ export default function DashboardPage() {
     validMileages.length > 0 ? Math.max(...validMileages) : 0;
 
   const avgMileage = avgMileageNum > 0 ? avgMileageNum.toFixed(2) : "0.0";
-  const latestMileage =
-    latestMileageNum > 0 ? latestMileageNum.toFixed(2) : "0.0";
-  const bestMileage = bestMileageNum > 0 ? bestMileageNum.toFixed(1) : "—";
+  const latestMileageOneDec =
+    latestMileageNum > 0 ? latestMileageNum.toFixed(1) : "0.0";
+  const bestMileageOneDec =
+    bestMileageNum > 0 ? bestMileageNum.toFixed(1) : "—";
+
+  const tankCapacityLiters =
+    Number(activeVehicle?.tank_capacity || 0) > 0
+      ? Number(activeVehicle?.tank_capacity)
+      : 37;
+  const estimatedRangeKm =
+    avgMileageNum > 0 ? Math.round(tankCapacityLiters * avgMileageNum) : 0;
 
   const currentMonth = getMonthPrefix(0);
   const previousMonth = getMonthPrefix(-1);
@@ -698,6 +703,7 @@ export default function DashboardPage() {
     (sum, l) => sum + Number(l.fuel_liters || 0),
     0,
   );
+  const totalFuelLitersOneDec = totalFuelLiters.toFixed(1);
 
   const totalFuelSpend = fuelLogs.reduce(
     (sum, l) => sum + Number(l.amount || 0),
@@ -715,8 +721,6 @@ export default function DashboardPage() {
 
   const fuelCostPerKm =
     trackedDistance > 0 ? totalFuelSpend / trackedDistance : 0;
-  const fuelCostPerKmDisplay =
-    fuelCostPerKm > 0 ? `₹${fuelCostPerKm.toFixed(1)}` : "₹0";
   const allInCostPerKm =
     trackedDistance > 0 ? totalAllSpend / trackedDistance : 0;
   const fuelShareOfCostPct =
@@ -1185,7 +1189,7 @@ export default function DashboardPage() {
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-stretch">
             <Link
               href={user ? "/logs?filter=fuel" : "/"}
-              className="sm:col-span-6 flex items-center justify-center gap-1 sm:gap-1.5 p-3 rounded-2xl bg-[var(--accent-secondary)] border border-[var(--border-color)] hover:brightness-105 transition-all min-w-0"
+              className="sm:col-span-6 flex items-center justify-center gap-0 px-2 py-3 sm:px-3 sm:py-3.5 rounded-2xl bg-[var(--accent-secondary)] border border-[var(--border-color)] hover:brightness-105 transition-all min-w-0"
             >
               <ClusterDial
                 uid="avg"
@@ -1193,63 +1197,56 @@ export default function DashboardPage() {
                 maxScale={30}
                 ticks={[0, 5, 10, 15, 20, 25, 30]}
                 displayValue={avgMileage}
-                subLabel="Avg km/l"
+                subLabel="Avg Mil"
                 needleColor={needleColor}
                 enhancedTheme={enhancedTheme}
               />
 
-              {/* Center vertical stack */}
-              <div className="flex flex-col items-center justify-center text-center gap-1 px-1 shrink-0 tabular-nums">
-                <div className="flex flex-col items-center leading-tight">
-                  <span className="text-[7.5px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
-                    Avg
-                  </span>
-                  <span className="text-[10.5px] font-black text-[var(--text-main)]">
-                    {avgMileage}
-                  </span>
-                </div>
-
-                <div className="flex flex-col items-center leading-tight">
-                  <span className="text-[7.5px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+              {/* Compact center stack (1 decimal place) */}
+              <div className="flex flex-col items-center justify-center text-center gap-0.5 px-0.5 shrink-0 tabular-nums -mx-1 z-10">
+                <div className="leading-none">
+                  <div className="text-[6.5px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
                     Last
-                  </span>
-                  <span className="text-[10.5px] font-black text-[var(--text-main)]">
-                    {latestMileage}
-                  </span>
+                  </div>
+                  <div className="text-[9.5px] font-black text-[var(--text-main)]">
+                    {latestMileageOneDec}
+                  </div>
                 </div>
 
-                <div className="flex flex-col items-center leading-tight">
-                  <span className="text-[7.5px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+                <div className="leading-none mt-0.5">
+                  <div className="text-[6.5px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
                     Best
-                  </span>
-                  <span className="text-[10.5px] font-black text-[var(--text-main)]">
-                    {bestMileage}
-                  </span>
+                  </div>
+                  <div className="text-[9.5px] font-black text-[var(--text-main)]">
+                    {bestMileageOneDec}
+                  </div>
                 </div>
 
-                <div className="pt-0.5 border-t border-[var(--border-subtle)] flex flex-col items-center leading-tight">
-                  <span className="inline-flex items-center gap-0.5 text-[7.5px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+                <div className="pt-0.5 mt-0.5 border-t border-[var(--border-subtle)] leading-none">
+                  <div className="inline-flex items-center gap-0.5 text-[6.5px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
                     <Fuel
-                      className="w-2.5 h-2.5"
+                      className="w-2 h-2"
                       style={{
                         color: enhancedTheme ? "#ef4444" : needleColor,
                       }}
                     />
                     Fuel
-                  </span>
-                  <span className="text-[10.5px] font-black text-[var(--text-main)]">
-                    {totalFuelLiters.toFixed(0)} L
-                  </span>
+                  </div>
+                  <div className="text-[9.5px] font-black text-[var(--text-main)]">
+                    {totalFuelLitersOneDec}L
+                  </div>
                 </div>
               </div>
 
               <ClusterDial
-                uid="costkm"
-                numericValue={fuelCostPerKm}
-                maxScale={15}
-                ticks={[0, 3, 6, 9, 12, 15]}
-                displayValue={fuelCostPerKmDisplay}
-                subLabel="Cost / km"
+                uid="range"
+                numericValue={estimatedRangeKm}
+                maxScale={800}
+                ticks={[0, 200, 400, 600, 800]}
+                displayValue={
+                  estimatedRangeKm > 0 ? `${estimatedRangeKm}` : "0"
+                }
+                subLabel="Avg Tank Range"
                 needleColor={needleColor}
                 enhancedTheme={enhancedTheme}
               />
