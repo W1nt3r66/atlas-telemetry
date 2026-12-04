@@ -69,7 +69,7 @@ function ExhaustSystemIcon({ className = "" }: { className?: string }) {
       viewBox="1 5 22 14"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1."
+      strokeWidth="1.0"
       strokeLinecap="round"
       strokeLinejoin="round"
       className={className}
@@ -91,6 +91,33 @@ function ExhaustSystemIcon({ className = "" }: { className?: string }) {
       />
       <path
         d="M20.5 7a4 4 0 0 1 2.2 3.5"
+        vectorEffect="non-scaling-stroke"
+      />
+    </svg>
+  );
+}
+
+function EngineOilCanIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.0"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M8 8h4" vectorEffect="non-scaling-stroke" />
+      <path d="M10 8v2" vectorEffect="non-scaling-stroke" />
+      <path d="M5 11H2.5v3L5 15" vectorEffect="non-scaling-stroke" />
+      <path
+        d="M5 10h8l2.5 2 4.5-1.5-2.5 5.5H6.5L5 10Z"
+        vectorEffect="non-scaling-stroke"
+      />
+      <path
+        d="M20.5 17.5c0 1.1-.8 2-1.5 2s-1.5-.9-1.5-2c0-.8 1.5-2.5 1.5-2.5s1.5 1.7 1.5 2.5Z"
         vectorEffect="non-scaling-stroke"
       />
     </svg>
@@ -332,8 +359,8 @@ function getEngineOilStatus(vehicle: Vehicle, currentOdo: number) {
 function TelltaleIcon({ item }: { item: TelltaleIndicator }) {
   const Icon = item.icon;
   const sizeClass =
-    item.key === "pucc"
-      ? "w-3 h-3 sm:w-3 sm:h-3"
+    item.key === "pucc" || item.key === "oil"
+      ? "w-3 h-3 sm:w-3.5 sm:h-3.5"
       : "w-2.5 h-2.5 sm:w-3 sm:h-3";
 
   return (
@@ -547,7 +574,7 @@ function ClusterDial({
         const pt = polarToCartesian(
           dialCx,
           dialCy,
-          item.radius ?? 26,
+          item.radius ?? 33,
           item.angleDeg,
         );
         const leftPct = (pt.x / 220) * 100;
@@ -881,6 +908,15 @@ export default function DashboardPage() {
     !washRed && maint && (washDaysLeft <= 5 || PREVIEW_CLUSTER_TELLTALES),
   );
 
+  const oilRed = Boolean(engineOilStatus?.tone === "danger");
+  const oilAmber = Boolean(
+    !oilRed &&
+      engineOilStatus &&
+      (engineOilStatus.tone === "urgent" ||
+        engineOilStatus.tone === "warning" ||
+        PREVIEW_CLUSTER_TELLTALES),
+  );
+
   const serviceRed = Boolean(maint && isServiceOverdue);
   const serviceAmber = Boolean(
     !serviceRed &&
@@ -904,19 +940,30 @@ export default function DashboardPage() {
       (insDays <= 30 || PREVIEW_CLUSTER_TELLTALES),
   );
 
-  const leftGaugeTelltales: TelltaleIndicator[] =
-    washRed || washAmber
-      ? [
-          {
-            key: "wash",
-            label: washRed ? "Wash due soon (<=2d)" : "Wash approaching (<=5d)",
-            severity: washRed ? "red" : "amber",
-            icon: Droplets,
-            angleDeg: -68,
-            radius: 30,
-          },
-        ]
-      : [];
+  const leftGaugeTelltales: TelltaleIndicator[] = useMemo(() => {
+    const list: TelltaleIndicator[] = [];
+    if (washRed || washAmber) {
+      list.push({
+        key: "wash",
+        label: washRed ? "Wash due soon (<=2d)" : "Wash approaching (<=5d)",
+        severity: washRed ? "red" : "amber",
+        icon: Droplets,
+        angleDeg: 74,
+        radius: 33,
+      });
+    }
+    if (oilRed || oilAmber) {
+      list.push({
+        key: "oil",
+        label: oilRed ? "Engine oil due" : "Engine oil due soon",
+        severity: oilRed ? "red" : "amber",
+        icon: EngineOilCanIcon,
+        angleDeg: -42,
+        radius: 33,
+      });
+    }
+    return list;
+  }, [washRed, washAmber, oilRed, oilAmber]);
 
   const centerTopTelltale: TelltaleIndicator | null =
     serviceRed || serviceAmber
@@ -1399,46 +1446,44 @@ export default function DashboardPage() {
                 telltales={leftGaugeTelltales}
               />
 
-              <div className="flex flex-col items-center justify-center text-center gap-0.5 px-0.5 self-center shrink-0 tabular-nums -mx-1.5 z-10">
+              <div className="flex flex-col items-center justify-center text-center px-0.5 self-center shrink-0 tabular-nums -mx-1.5 z-10">
                 {centerTopTelltale && (
                   <div
                     title={centerTopTelltale.label}
                     aria-label={centerTopTelltale.label}
-                    className="mb-0.5"
+                    className="leading-none mb-1"
                   >
                     <TelltaleIcon item={centerTopTelltale} />
                   </div>
                 )}
 
-                <div className="leading-none">
-                  <div className="text-[7px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+                <div className="flex flex-col items-center gap-[2px] leading-none">
+                  <div className="text-[7px] leading-none font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
                     Last
                   </div>
-                  <div className="text-[10.5px] font-black text-[var(--text-main)]">
+                  <div className="text-[10.5px] leading-[1.05] font-black text-[var(--text-main)]">
                     {latestMileageOneDec}
                   </div>
-                </div>
 
-                <div className="leading-none mt-0.5">
-                  <div className="text-[7px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+                  <div className="text-[7px] leading-none font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
                     Best
                   </div>
-                  <div className="text-[10.5px] font-black text-[var(--text-main)]">
+                  <div className="text-[10.5px] leading-[1.05] font-black text-[var(--text-main)]">
                     {bestMileageOneDec}
                   </div>
-                </div>
 
-                <div className="pt-0.5 mt-0.5 border-t border-[var(--border-subtle)] leading-none">
-                  <div className="inline-flex items-center gap-0.5 text-[7px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+                  <div className="w-6 border-t border-[var(--border-subtle)]" />
+
+                  <div className="inline-flex items-center justify-center gap-0.5 text-[7px] leading-none font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
                     <Fuel
-                      className="w-2 h-2"
+                      className="w-2 h-2 shrink-0"
                       style={{
                         color: enhancedTheme ? "#ef4444" : needleColor,
                       }}
                     />
-                    Fuel
+                    <span>Fuel</span>
                   </div>
-                  <div className="text-[10.5px] font-black text-[var(--text-main)]">
+                  <div className="text-[10.5px] leading-[1.05] font-black text-[var(--text-main)]">
                     {totalFuelLitersWhole}L
                   </div>
                 </div>
