@@ -1367,10 +1367,10 @@ function LogsContent() {
       {isReportPreviewOpen && (
         <div
           style={{ zIndex: 70, WebkitOverflowScrolling: "touch" }}
-          className="fixed inset-0 bg-white text-slate-900 overflow-y-auto overscroll-contain pt-28 pb-24 print:static print:inset-auto print:overflow-visible print:pt-0 print:pb-0"
+          className="fixed inset-0 bg-white text-slate-900 overflow-y-auto overscroll-contain pt-[108px] pb-24 print:static print:inset-auto print:overflow-visible print:pt-0 print:pb-0"
         >
           {/* Two Floating Action Buttons: Top-Left Below Nav Bar */}
-          <div className="fixed top-20 left-4 z-[80] flex items-center gap-2 print:hidden">
+          <div className="fixed top-[68px] left-4 z-[80] flex items-center gap-2 print:hidden">
             <button
               type="button"
               onClick={() => setIsReportPreviewOpen(false)}
