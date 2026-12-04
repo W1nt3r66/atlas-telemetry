@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { jsPDF } from "jspdf";
 import { useApp, LogEntry } from "@/context/AppContext";
 import { useDashboardTheme } from "@/hooks/useDashboardTheme";
 import {
@@ -17,7 +16,7 @@ import {
   ListFilter,
   Calendar,
   ArrowLeft,
-  Share2,
+  Printer,
 } from "lucide-react";
 
 type FilterTab = "all" | "fuel" | "expense" | "service" | "wash";
@@ -35,10 +34,6 @@ function formatLogDateTime(entry: LogEntry): string {
     }
   }
   return entry.date;
-}
-
-function pdfSafeText(value: string): string {
-  return value.replace(/₹/g, "Rs. ").replace(/•/g, "|");
 }
 
 const CATEGORY_THEME: Record<
@@ -185,7 +180,6 @@ function LogsContent() {
   const [isYearExpenseOpen, setIsYearExpenseOpen] = useState(false);
   const [selectedPieIdx, setSelectedPieIdx] = useState<number | null>(null);
   const [isReportPreviewOpen, setIsReportPreviewOpen] = useState(false);
-  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
 
   const [isLogsSectionOpen, setIsLogsSectionOpen] = useState(true);
   const [expandedLogIds, setExpandedLogIds] = useState<Record<string, boolean>>(
@@ -653,146 +647,8 @@ function LogsContent() {
     setIsReportPreviewOpen(true);
   };
 
-  const handleMobileShareOrDownloadPdf = async () => {
-    if (isGeneratingPdf) return;
-    setIsGeneratingPdf(true);
-
-    try {
-      const doc = new jsPDF({
-        orientation: "portrait",
-        unit: "pt",
-        format: "a4",
-      });
-
-      const pageWidth = doc.internal.pageSize.getWidth();
-      const pageHeight = doc.internal.pageSize.getHeight();
-      const margin = 36;
-      let y = 48;
-
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(16);
-      doc.text("Atlas Telemetry & Expense Report", margin, y);
-
-      y += 18;
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(9.5);
-      const vehicleName = activeVehicle?.name || "All Vehicles";
-      const plate = activeVehicle?.plate || "N/A";
-      doc.text(
-        pdfSafeText(
-          `Vehicle: ${vehicleName} (${plate}) | Driver: ${owner.fullName || "Owner"}`,
-        ),
-        margin,
-        y,
-      );
-
-      y += 13;
-      doc.text(
-        pdfSafeText(
-          `Filter: ${filterType.toUpperCase()} | Entries: ${filteredLogs.length} | Total: Rs. ${filteredTotal.toLocaleString()}`,
-        ),
-        margin,
-        y,
-      );
-
-      y += 20;
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(8.5);
-      doc.text("DATE", margin, y);
-      doc.text("CATEGORY", margin + 88, y);
-      doc.text("DETAILS", margin + 168, y);
-      doc.text("ODO", pageWidth - margin - 115, y, { align: "right" });
-      doc.text("MILEAGE", pageWidth - margin - 60, y, { align: "right" });
-      doc.text("AMOUNT", pageWidth - margin, y, { align: "right" });
-
-      y += 6;
-      doc.setDrawColor(203, 213, 225);
-      doc.line(margin, y, pageWidth - margin, y);
-      y += 14;
-
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(8.5);
-
-      for (const item of filteredLogs) {
-        if (y > pageHeight - 54) {
-          doc.addPage();
-          y = 44;
-        }
-
-        const detailsText = pdfSafeText(item.notes || item.category);
-        const wrappedDetails = doc.splitTextToSize(detailsText, 165);
-        const rowHeight = Math.max(14, wrappedDetails.length * 11 + 4);
-
-        doc.text(pdfSafeText(item.date || ""), margin, y);
-        doc.text(pdfSafeText(item.category || ""), margin + 88, y);
-        doc.text(wrappedDetails, margin + 168, y);
-        doc.text(
-          item.odo_reading ? `${item.odo_reading.toLocaleString()} km` : "-",
-          pageWidth - margin - 115,
-          y,
-          { align: "right" },
-        );
-        doc.text(
-          item.type === "fuel"
-            ? item.is_full_tank === false
-              ? "Partial"
-              : item.calculated_mileage
-                ? `${item.calculated_mileage} km/l`
-                : "-"
-            : "-",
-          pageWidth - margin - 60,
-          y,
-          { align: "right" },
-        );
-        doc.text(
-          item.amount > 0 ? `Rs. ${item.amount.toLocaleString()}` : "Logged",
-          pageWidth - margin,
-          y,
-          { align: "right" },
-        );
-
-        y += rowHeight;
-      }
-
-      const fileSlug = (activeVehicle?.name || "atlas-report")
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-");
-      const fileName = `${fileSlug}-${filterType}-report.pdf`;
-      const pdfBlob = doc.output("blob");
-      const pdfFile = new File([pdfBlob], fileName, {
-        type: "application/pdf",
-      });
-
-      const nav = window.navigator as Navigator & {
-        canShare?: (data?: ShareData) => boolean;
-      };
-
-      if (
-        typeof nav.share === "function" &&
-        (!nav.canShare || nav.canShare({ files: [pdfFile] }))
-      ) {
-        await nav.share({
-          files: [pdfFile],
-          title: `Atlas Report — ${vehicleName}`,
-        });
-      } else {
-        const url = URL.createObjectURL(pdfBlob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = fileName;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-      }
-    } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") {
-        return;
-      }
-      console.error("PDF export failed:", err);
-    } finally {
-      setIsGeneratingPdf(false);
-    }
+  const handleNativePrint = () => {
+    window.print();
   };
 
   const inputClass =
@@ -807,7 +663,7 @@ function LogsContent() {
 
   return (
     <>
-      <div className="space-y-5">
+      <div className="space-y-5 print:hidden">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-black">
@@ -1498,11 +1354,11 @@ function LogsContent() {
         </div>
       </div>
 
-      {/* Mobile-First Report Preview Overlay */}
+      {/* Printable Report Overlay */}
       {isReportPreviewOpen && (
-        <div className="fixed inset-0 z-[60] bg-white text-slate-900 overflow-y-auto pt-4 pb-24">
+        <div className="fixed inset-0 z-[60] bg-white text-slate-900 overflow-y-auto pt-4 pb-24 print:static print:inset-auto print:overflow-visible print:pt-0 print:pb-0">
           <div className="max-w-4xl mx-auto px-4 sm:px-8 space-y-4">
-            <div className="flex items-center justify-between gap-3 py-2.5 px-3.5 rounded-2xl bg-slate-900 text-white shadow">
+            <div className="flex items-center justify-between gap-3 py-2.5 px-3.5 rounded-2xl bg-slate-900 text-white shadow print:hidden">
               <button
                 type="button"
                 onClick={() => setIsReportPreviewOpen(false)}
@@ -1514,14 +1370,11 @@ function LogsContent() {
 
               <button
                 type="button"
-                disabled={isGeneratingPdf}
-                onClick={handleMobileShareOrDownloadPdf}
-                className="px-4 py-2 rounded-full bg-[#0e84eb] hover:bg-[#025cbc] text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                onClick={handleNativePrint}
+                className="px-4 py-2 rounded-full bg-[#0e84eb] hover:bg-[#025cbc] text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <Share2 className="w-3.5 h-3.5" />
-                <span>
-                  {isGeneratingPdf ? "Preparing PDF..." : "Share / Save PDF"}
-                </span>
+                <Printer className="w-3.5 h-3.5" />
+                <span>Print / Save PDF</span>
               </button>
             </div>
 
@@ -1603,7 +1456,7 @@ function LogsContent() {
       {isYearGraphOpen && (
         <div
           onClick={() => setIsYearGraphOpen(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm print:hidden"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -1817,7 +1670,7 @@ function LogsContent() {
       {isYearExpenseOpen && (
         <div
           onClick={() => setIsYearExpenseOpen(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm print:hidden"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -2066,7 +1919,7 @@ function LogsContent() {
       )}
 
       {editingEntry && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-sm print:hidden">
           <div className="glass-modal w-full max-w-md p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div>
