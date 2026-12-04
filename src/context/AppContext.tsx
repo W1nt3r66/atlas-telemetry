@@ -993,7 +993,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     const updatedLogs = recalculateAllFuelMileages([newLog, ...logs], vehicles);
     setLogs(updatedLogs);
-    localStorage.setItem("atlas_logs", JSON.stringify(updatedLogs));
+    try {
+      localStorage.setItem("atlas_logs", JSON.stringify(updatedLogs));
+    } catch {
+      // Ignore storage errors
+    }
     triggerEntrySavedToast("Entry saved");
 
     const isOilEntry =
@@ -1044,17 +1048,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     );
     const updatedLogs = recalculateAllFuelMileages(rawUpdated, vehicles);
     setLogs(updatedLogs);
-    localStorage.setItem("atlas_logs", JSON.stringify(updatedLogs));
+    try {
+      localStorage.setItem("atlas_logs", JSON.stringify(updatedLogs));
+    } catch {
+      // Ignore storage errors
+    }
     await pushToSupabase(user, vehicles, updatedLogs, owner, rawGarageBlob);
   };
 
   const deleteLog = async (id: string) => {
-    const updatedLogs = recalculateAllFuelMileages(
-      logs.filter((l) => l.id !== id),
-      vehicles,
-    );
+    const remainingLogs = logs.filter((l) => l.id !== id);
+    const updatedLogs = recalculateAllFuelMileages(remainingLogs, vehicles);
     setLogs(updatedLogs);
-    localStorage.setItem("atlas_logs", JSON.stringify(updatedLogs));
+    try {
+      localStorage.setItem("atlas_logs", JSON.stringify(updatedLogs));
+    } catch {
+      // Ignore storage errors
+    }
     await pushToSupabase(user, vehicles, updatedLogs, owner, rawGarageBlob);
   };
 

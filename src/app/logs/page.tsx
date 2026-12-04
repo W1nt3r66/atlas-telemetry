@@ -45,7 +45,11 @@ function compareLogsDateWise(a: LogEntry, b: LogEntry): number {
 
   const createdA = a.created_at ? Date.parse(a.created_at) : 0;
   const createdB = b.created_at ? Date.parse(b.created_at) : 0;
-  if (!Number.isNaN(createdA) && !Number.isNaN(createdB) && createdB !== createdA) {
+  if (
+    !Number.isNaN(createdA) &&
+    !Number.isNaN(createdB) &&
+    createdB !== createdA
+  ) {
     return createdB - createdA;
   }
 
@@ -350,6 +354,11 @@ function LogsContent() {
   ) => {
     e.stopPropagation();
     if (!confirm(`Delete "${label}" (${date})?`)) return;
+    setExpandedLogIds((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
     await deleteLog(id);
   };
 

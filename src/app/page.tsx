@@ -153,19 +153,16 @@ const TELEMETRY_DOT: Record<LogEntry["type"], string> = {
 };
 
 function getInsertionOrderRank(log: LogEntry): number {
+  const idStr = String(log.id || "");
+  const idMatch = idStr.match(/(\d{10,})$/);
+  const idTs = idMatch ? Number(idMatch[1]) : 0;
+
   const rawCreated = (log as LogEntry & { created_at?: string | null })
     .created_at;
-  if (rawCreated) {
-    const ts = Date.parse(rawCreated);
-    if (!Number.isNaN(ts)) return ts;
-  }
-  const idStr = String(log.id || "");
-  const match = idStr.match(/(\d+)$/);
-  if (match) {
-    const num = Number(match[1]);
-    if (!Number.isNaN(num) && num > 0) return num;
-  }
-  return 0;
+  const createdTs = rawCreated ? Date.parse(rawCreated) : 0;
+  const validCreatedTs = !Number.isNaN(createdTs) ? createdTs : 0;
+
+  return Math.max(validCreatedTs, idTs);
 }
 
 function polarToCartesian(cx: number, cy: number, r: number, angleDeg: number) {
@@ -1163,7 +1160,7 @@ export default function DashboardPage() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed top-16 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-full bg-emerald-600 text-white text-xs font-black shadow-lg flex items-center gap-1.5 pointer-events-none"
+          className="fixed top-20 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-full bg-emerald-600 text-white text-xs font-black shadow-lg flex items-center gap-1.5 pointer-events-none"
         >
           <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
           <span>{entrySavedToast}</span>
