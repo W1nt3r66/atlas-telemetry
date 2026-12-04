@@ -21,7 +21,8 @@ import {
   Fuel,
   Trash2,
   X,
-  ShieldCheck,
+  ShieldAlert,
+  AlertTriangle,
   Gauge,
   Cloud,
   CloudRain,
@@ -38,6 +39,15 @@ type ClusterLiveryId =
   | "mclaren"
   | "astonmartin";
 
+interface TelltaleIndicator {
+  key: string;
+  label: string;
+  severity: "amber" | "red";
+  icon: React.ComponentType<{ className?: string }>;
+  angleDeg: number;
+  radius?: number;
+}
+
 const LIVERY_STORAGE_KEY = "atlas_f1_team_theme";
 const VALID_LIVERIES: ClusterLiveryId[] = [
   "default",
@@ -47,6 +57,9 @@ const VALID_LIVERIES: ClusterLiveryId[] = [
   "mclaren",
   "astonmartin",
 ];
+
+// Set to true to preview all telltale icons in their marked spots
+const PREVIEW_CLUSTER_TELLTALES = false;
 
 function getLiveryNeedleColor(
   livery: ClusterLiveryId,
@@ -280,27 +293,44 @@ function getEngineOilStatus(vehicle: Vehicle, currentOdo: number) {
   };
 }
 
+function TelltaleIcon({ item }: { item: TelltaleIndicator }) {
+  const Icon = item.icon;
+  return (
+    <Icon
+      className={`w-3 h-3 sm:w-3.5 sm:h-3.5 ${
+        item.severity === "red"
+          ? "text-rose-500 animate-pulse drop-shadow-[0_0_5px_rgba(244,63,94,0.85)]"
+          : "text-amber-400 drop-shadow-[0_0_5px_rgba(251,191,36,0.75)]"
+      }`}
+    />
+  );
+}
+
 function ClusterDial({
   uid,
   numericValue,
   maxScale,
   ticks,
   displayValue,
+  unitLabel,
   subLabel,
   needleColor,
   enhancedTheme,
+  telltales = [],
 }: {
   uid: string;
   numericValue: number;
   maxScale: number;
   ticks: number[];
   displayValue: string;
+  unitLabel: string;
   subLabel: string;
   needleColor: string;
   enhancedTheme: boolean;
+  telltales?: TelltaleIndicator[];
 }) {
   const dialCx = 110;
-  const dialCy = 98;
+  const dialCy = 100;
   const startAngle = -114;
   const endAngle = 114;
   const totalSweep = endAngle - startAngle;
@@ -308,11 +338,11 @@ function ClusterDial({
   const ratio = Math.min(1, Math.max(0, numericValue / safeMax));
   const needleAngle = startAngle + ratio * totalSweep;
 
-  const outerTickR = 92;
-  const majorTickInnerR = 80;
-  const minorTickInnerR = 85.5;
-  const labelR = 67;
-  const innerArcR = 52;
+  const outerTickR = 95;
+  const majorTickInnerR = 82;
+  const minorTickInnerR = 88;
+  const labelR = 62;
+  const innerArcR = 49;
 
   const neonRed = "#ef4444";
   const activeColor = enhancedTheme ? neonRed : needleColor;
@@ -345,8 +375,8 @@ function ClusterDial({
   const coreEnd = polarToCartesian(dialCx, dialCy, outerTickR - 4, needleAngle);
 
   return (
-    <div className="relative flex-1 min-w-0 max-w-[176px] h-36 sm:h-40 flex items-center justify-center">
-      <svg viewBox="0 0 220 152" className="w-full h-full overflow-visible">
+    <div className="relative flex-1 min-w-0 max-w-[196px] h-40 sm:h-44 flex items-center justify-center">
+      <svg viewBox="0 0 220 156" className="w-full h-full overflow-visible">
         <defs>
           <filter
             id={`neonGlow-${uid}`}
@@ -408,7 +438,7 @@ function ClusterDial({
               y={pos.y}
               textAnchor="middle"
               dominantBaseline="central"
-              fontSize="8.8"
+              fontSize="9"
               fontWeight="800"
               fill="currentColor"
               fillOpacity="0.74"
@@ -438,6 +468,18 @@ function ClusterDial({
           />
         )}
 
+        <text
+          x={dialCx}
+          y={dialCy + 11}
+          textAnchor="middle"
+          dominantBaseline="central"
+          fontSize="9.5"
+          fontWeight="800"
+          className="fill-[#025cbc] dark:fill-[#3898ec]"
+        >
+          {unitLabel}
+        </text>
+
         <polygon
           points={bladePolygon}
           fill={needleColor}
@@ -455,15 +497,34 @@ function ClusterDial({
         />
       </svg>
 
-      <div className="absolute bottom-2 sm:bottom-2.5 text-center pointer-events-none">
-        <div className="text-xl sm:text-2xl font-black tabular-nums leading-none tracking-tight">
+      {telltales.map((item) => {
+        const pt = polarToCartesian(
+          dialCx,
+          dialCy,
+          item.radius ?? 36,
+          item.angleDeg,
+        );
+        const leftPct = (pt.x / 220) * 100;
+        const topPct = (pt.y / 156) * 100;
+
+        return (
+          <div
+            key={item.key}
+            title={item.label}
+            aria-label={item.label}
+            style={{ left: `${leftPct}%`, top: `${topPct}%` }}
+            className="pointer-events-none select-none -translate-x-1/2 -translate-y-1/2 absolute z-10"
+          >
+            <TelltaleIcon item={item} />
+          </div>
+        );
+      })}
+
+      <div className="absolute bottom-1.5 sm:bottom-2 flex flex-col items-center pointer-events-none">
+        <span className="text-xl sm:text-[23px] font-black tabular-nums tracking-tight leading-none text-[var(--text-main)]">
           {displayValue}
-        </div>
-        <div
-          className={`text-[8.5px] font-extrabold uppercase tracking-[0.16em] mt-0.5 ${
-            enhancedTheme ? "text-red-400" : "text-[var(--text-muted)]"
-          }`}
-        >
+        </span>
+        <div className="text-[9px] font-extrabold uppercase tracking-[0.15em] mt-0.5 whitespace-nowrap text-[var(--text-main)]">
           {subLabel}
         </div>
       </div>
@@ -703,7 +764,7 @@ export default function DashboardPage() {
     (sum, l) => sum + Number(l.fuel_liters || 0),
     0,
   );
-  const totalFuelLitersOneDec = totalFuelLiters.toFixed(1);
+  const totalFuelLitersWhole = Math.round(totalFuelLiters);
 
   const totalFuelSpend = fuelLogs.reduce(
     (sum, l) => sum + Number(l.amount || 0),
@@ -726,18 +787,24 @@ export default function DashboardPage() {
   const fuelShareOfCostPct =
     totalAllSpend > 0 ? Math.round((totalFuelSpend / totalAllSpend) * 100) : 0;
 
+  const insuranceCountdown = getRenewalCountdown(
+    activeVehicle?.insurance_expiry,
+  );
+  const pucCountdown = getRenewalCountdown(activeVehicle?.puc_expiry);
+  const rcCountdown = getRenewalCountdown(activeVehicle?.rc_expiry);
+
   const renewalItems = [
     {
       label: "Insurance",
-      info: getRenewalCountdown(activeVehicle?.insurance_expiry),
+      info: insuranceCountdown,
     },
     {
       label: "PUC",
-      info: getRenewalCountdown(activeVehicle?.puc_expiry),
+      info: pucCountdown,
     },
     {
       label: "RC / Fitness",
-      info: getRenewalCountdown(activeVehicle?.rc_expiry),
+      info: rcCountdown,
     },
   ];
 
@@ -759,6 +826,93 @@ export default function DashboardPage() {
   const isServiceSoon = Boolean(
     !isServiceOverdue && serviceKmLeft !== null && serviceKmLeft <= 500,
   );
+
+  // Telltale rules:
+  // Wash: amber <= 5d prior, red <= 2d prior or overdue
+  const washDaysLeft = maint?.washDaysLeft ?? 99;
+  const washRed = Boolean(maint && (maint.isWashDue || washDaysLeft <= 2));
+  const washAmber = Boolean(
+    !washRed && maint && (washDaysLeft <= 5 || PREVIEW_CLUSTER_TELLTALES),
+  );
+
+  // Service: red when due/overdue, amber within 500 km or 15 days
+  const serviceRed = Boolean(maint && isServiceOverdue);
+  const serviceAmber = Boolean(
+    !serviceRed &&
+      maint &&
+      (isServiceSoon ||
+        maint.serviceDaysLeft <= 15 ||
+        PREVIEW_CLUSTER_TELLTALES),
+  );
+
+  // PUCC: red <= 5d left or expired, amber <= 15d left
+  const pucDays = pucCountdown?.diffDays ?? 999;
+  const pucRed = Boolean(pucCountdown && pucDays <= 5);
+  const pucAmber = Boolean(
+    !pucRed && pucCountdown && (pucDays <= 15 || PREVIEW_CLUSTER_TELLTALES),
+  );
+
+  // Insurance: red <= 7d left or expired, amber <= 30d left
+  const insDays = insuranceCountdown?.diffDays ?? 999;
+  const insRed = Boolean(insuranceCountdown && insDays <= 7);
+  const insAmber = Boolean(
+    !insRed &&
+      insuranceCountdown &&
+      (insDays <= 30 || PREVIEW_CLUSTER_TELLTALES),
+  );
+
+  // Left gauge: Wash
+  const leftGaugeTelltales: TelltaleIndicator[] =
+    washRed || washAmber
+      ? [
+          {
+            key: "wash",
+            label: washRed ? "Wash due soon (<=2d)" : "Wash approaching (<=5d)",
+            severity: washRed ? "red" : "amber",
+            icon: Droplets,
+            angleDeg: -68,
+            radius: 35,
+          },
+        ]
+      : [];
+
+  // Center stack top: Service
+  const centerTopTelltale: TelltaleIndicator | null =
+    serviceRed || serviceAmber
+      ? {
+          key: "service",
+          label: serviceRed ? "Service due" : "Service approaching",
+          severity: serviceRed ? "red" : "amber",
+          icon: Wrench,
+          angleDeg: 0,
+        }
+      : null;
+
+  // Right gauge: PUCC (lower-left mark) and Insurance (upper-right mark)
+  const rightGaugeTelltales: TelltaleIndicator[] = useMemo(() => {
+    const list: TelltaleIndicator[] = [];
+    if (pucRed || pucAmber) {
+      list.push({
+        key: "pucc",
+        label: pucRed ? "PUCC urgent (<=5d)" : "PUCC due (<=15d)",
+        severity: pucRed ? "red" : "amber",
+        icon: AlertTriangle,
+        angleDeg: -72,
+        radius: 36,
+      });
+    }
+    if (insRed || insAmber) {
+      list.push({
+        key: "insurance",
+        label: insRed ? "Insurance urgent (<=7d)" : "Insurance due (<=30d)",
+        severity: insRed ? "red" : "amber",
+        icon: ShieldAlert,
+        angleDeg: 44,
+        radius: 36,
+      });
+    }
+    return list;
+  }, [pucRed, pucAmber, insRed, insAmber]);
 
   const isRainyWeather = Boolean(
     liveWeather &&
@@ -1189,7 +1343,7 @@ export default function DashboardPage() {
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-stretch">
             <Link
               href={user ? "/logs?filter=fuel" : "/"}
-              className="sm:col-span-6 flex items-center justify-center gap-0 px-2 py-3 sm:px-3 sm:py-3.5 rounded-2xl bg-[var(--accent-secondary)] border border-[var(--border-color)] hover:brightness-105 transition-all min-w-0"
+              className="sm:col-span-6 flex items-center justify-center gap-0 px-1.5 py-2.5 sm:px-2.5 sm:py-3 rounded-2xl bg-[var(--accent-secondary)] border border-[var(--border-color)] hover:brightness-105 transition-all min-w-0"
             >
               <ClusterDial
                 uid="avg"
@@ -1197,33 +1351,45 @@ export default function DashboardPage() {
                 maxScale={30}
                 ticks={[0, 5, 10, 15, 20, 25, 30]}
                 displayValue={avgMileage}
+                unitLabel="kmpl"
                 subLabel="Avg Mil"
                 needleColor={needleColor}
                 enhancedTheme={enhancedTheme}
+                telltales={leftGaugeTelltales}
               />
 
-              {/* Compact center stack (1 decimal place) */}
-              <div className="flex flex-col items-center justify-center text-center gap-0.5 px-0.5 shrink-0 tabular-nums -mx-1 z-10">
+              {/* Center stack with Service telltale at top */}
+              <div className="flex flex-col items-center justify-center text-center gap-0.5 px-0.5 shrink-0 tabular-nums -mx-1.5 z-10">
+                {centerTopTelltale && (
+                  <div
+                    title={centerTopTelltale.label}
+                    aria-label={centerTopTelltale.label}
+                    className="mb-0.5"
+                  >
+                    <TelltaleIcon item={centerTopTelltale} />
+                  </div>
+                )}
+
                 <div className="leading-none">
-                  <div className="text-[6.5px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+                  <div className="text-[7px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
                     Last
                   </div>
-                  <div className="text-[9.5px] font-black text-[var(--text-main)]">
+                  <div className="text-[10.5px] font-black text-[var(--text-main)]">
                     {latestMileageOneDec}
                   </div>
                 </div>
 
                 <div className="leading-none mt-0.5">
-                  <div className="text-[6.5px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+                  <div className="text-[7px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
                     Best
                   </div>
-                  <div className="text-[9.5px] font-black text-[var(--text-main)]">
+                  <div className="text-[10.5px] font-black text-[var(--text-main)]">
                     {bestMileageOneDec}
                   </div>
                 </div>
 
                 <div className="pt-0.5 mt-0.5 border-t border-[var(--border-subtle)] leading-none">
-                  <div className="inline-flex items-center gap-0.5 text-[6.5px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+                  <div className="inline-flex items-center gap-0.5 text-[7px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
                     <Fuel
                       className="w-2 h-2"
                       style={{
@@ -1232,8 +1398,8 @@ export default function DashboardPage() {
                     />
                     Fuel
                   </div>
-                  <div className="text-[9.5px] font-black text-[var(--text-main)]">
-                    {totalFuelLitersOneDec}L
+                  <div className="text-[10.5px] font-black text-[var(--text-main)]">
+                    {totalFuelLitersWhole}L
                   </div>
                 </div>
               </div>
@@ -1246,9 +1412,11 @@ export default function DashboardPage() {
                 displayValue={
                   estimatedRangeKm > 0 ? `${estimatedRangeKm}` : "0"
                 }
-                subLabel="Avg Tank Range"
+                unitLabel="km"
+                subLabel="Tank Range"
                 needleColor={needleColor}
                 enhancedTheme={enhancedTheme}
+                telltales={rightGaugeTelltales}
               />
             </Link>
 
@@ -1653,7 +1821,7 @@ export default function DashboardPage() {
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="font-black text-sm flex items-center gap-1.5">
-                  <ShieldCheck
+                  <ShieldAlert
                     className={`w-4 h-4 ${
                       hasExpiredRenewal
                         ? "text-rose-500 animate-pulse"
