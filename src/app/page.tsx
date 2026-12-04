@@ -61,7 +61,7 @@ const VALID_LIVERIES: ClusterLiveryId[] = [
 ];
 
 // Set to true to preview all telltale icons in their marked spots
-const PREVIEW_CLUSTER_TELLTALES = false;
+const PREVIEW_CLUSTER_TELLTALES = true;
 
 function ExhaustSystemIcon({ className = "" }: { className?: string }) {
   return (
@@ -559,7 +559,7 @@ function ClusterDial({
       </svg>
 
       <div
-        style={{ left: "50%", top: "68.6%" }}
+        style={{ left: "50%", top: "66.5%" }}
         className="pointer-events-none select-none -translate-x-1/2 -translate-y-1/2 absolute z-10 text-xs sm:text-sm font-extrabold leading-none text-[#025cbc] dark:text-[#3898ec]"
       >
         {unitLabel}
@@ -588,14 +588,14 @@ function ClusterDial({
         );
       })}
 
-      <div className="absolute bottom-2 sm:bottom-1.5 flex flex-col items-center pointer-events-none">
-        <span className="text-xl sm:text-[23px] font-black tabular-nums tracking-tight leading-none text-[var(--text-main)]">
-          {displayValue}
-        </span>
-        <div className="text-[9.8px] font-extrabold uppercase tracking-[0.15em] mt-0.5 whitespace-nowrap text-[var(--text-main)]">
-          {subLabel}
-        </div>
-      </div>
+<div className="absolute bottom-4 sm:bottom-1.5 flex flex-col items-center pointer-events-none">
+  <span className="text-xl sm:text-[23px] font-black tabular-nums tracking-tight leading-none text-[var(--text-main)]">
+    {displayValue}
+  </span>
+  <div className="text-[10px] font-extrabold uppercase tracking-[0.15em] -mt-0.5 whitespace-nowrap text-[var(--text-main)]">
+    {subLabel}
+  </div>
+</div>
     </div>
   );
 }
@@ -943,8 +943,8 @@ export default function DashboardPage() {
         label: washRed ? "Wash due soon (<=2d)" : "Wash approaching (<=5d)",
         severity: washRed ? "red" : "amber",
         icon: Droplets,
-        angleDeg: 74,
-        radius: 33,
+        angleDeg: 85,
+        radius: 30,
       });
     }
     if (oilRed || oilAmber) {
@@ -953,8 +953,8 @@ export default function DashboardPage() {
         label: oilRed ? "Engine oil due" : "Engine oil due soon",
         severity: oilRed ? "red" : "amber",
         icon: EngineOilCanIcon,
-        angleDeg: -42,
-        radius: 33,
+        angleDeg: -40,
+        radius: 30,
       });
     }
     return list;
@@ -1434,7 +1434,7 @@ export default function DashboardPage() {
                 ticks={[0, 5, 10, 15, 20, 25, 30]}
                 displayValue={avgMileage}
                 unitLabel="kmpl"
-                subLabel="Avg Mil"
+                subLabel="Avg Mileage"
                 needleColor={needleColor}
                 enhancedTheme={enhancedTheme}
                 isDark={isDark}
