@@ -22,7 +22,7 @@ import {
   Trash2,
   X,
   ShieldAlert,
-  AlertTriangle,
+  FileText,
   Gauge,
   Cloud,
   CloudRain,
@@ -39,11 +39,13 @@ type ClusterLiveryId =
   | "mclaren"
   | "astonmartin";
 
+type TelltaleIconComponent = React.ComponentType<{ className?: string }>;
+
 interface TelltaleIndicator {
   key: string;
   label: string;
   severity: "amber" | "red";
-  icon: React.ComponentType<{ className?: string }>;
+  icon: TelltaleIconComponent;
   angleDeg: number;
   radius?: number;
 }
@@ -59,7 +61,28 @@ const VALID_LIVERIES: ClusterLiveryId[] = [
 ];
 
 // Set to true to preview all telltale icons in their marked spots
-const PREVIEW_CLUSTER_TELLTALES = false;
+const PREVIEW_CLUSTER_TELLTALES = true;
+
+function ExhaustSystemIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="1 5 22 14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M2 14h3" />
+      <rect x="5" y="11" width="9" height="6" rx="1.8" />
+      <path d="M14 14h3.5l2.5 2.5" />
+      <path d="M18.5 9.5a2.2 2.2 0 0 1 2.2 2.2" />
+      <path d="M20.5 7a4 4 0 0 1 2.2 3.5" />
+    </svg>
+  );
+}
 
 function getLiveryNeedleColor(
   livery: ClusterLiveryId,
@@ -295,9 +318,14 @@ function getEngineOilStatus(vehicle: Vehicle, currentOdo: number) {
 
 function TelltaleIcon({ item }: { item: TelltaleIndicator }) {
   const Icon = item.icon;
+  const sizeClass =
+    item.key === "pucc"
+      ? "w-3.5 h-3.5 sm:w-4 sm:h-4"
+      : "w-2.5 h-2.5 sm:w-3 sm:h-3";
+
   return (
     <Icon
-      className={`w-3 h-3 sm:w-3.5 sm:h-3.5 ${
+      className={`${sizeClass} ${
         item.severity === "red"
           ? "text-rose-500 animate-pulse drop-shadow-[0_0_5px_rgba(244,63,94,0.85)]"
           : "text-amber-400 drop-shadow-[0_0_5px_rgba(251,191,36,0.75)]"
@@ -332,7 +360,7 @@ function ClusterDial({
   telltales?: TelltaleIndicator[];
 }) {
   const dialCx = 110;
-  const dialCy = 100;
+  const dialCy = 95;
   const startAngle = -114;
   const endAngle = 114;
   const totalSweep = endAngle - startAngle;
@@ -358,7 +386,9 @@ function ClusterDial({
     endAngle,
   );
   const activeArcPath =
-    ratio > 0.005 ? describeArc(dialCx, dialCy, innerArcR, startAngle, needleAngle) : "";
+    ratio > 0.005
+      ? describeArc(dialCx, dialCy, innerArcR, startAngle, needleAngle)
+      : "";
 
   const tipPt = polarToCartesian(dialCx, dialCy, outerTickR, needleAngle);
   const baseLeftPt = polarToCartesian(dialCx, dialCy, 2.4, needleAngle - 90);
@@ -370,7 +400,7 @@ function ClusterDial({
   const coreEnd = polarToCartesian(dialCx, dialCy, outerTickR - 4, needleAngle);
 
   return (
-    <div className="relative flex-1 min-w-0 max-w-[196px] h-40 sm:h-44 flex items-center justify-center my-auto">
+    <div className="relative flex-1 min-w-0 max-w-[196px] h-40 sm:h-44 flex items-center justify-center self-center">
       <svg viewBox="0 0 220 156" className="w-full h-full overflow-visible">
         <defs>
           <filter
@@ -468,11 +498,11 @@ function ClusterDial({
 
         <text
           x={dialCx}
-          y={dialCy + 11.5}
+          y={dialCy + 14}
           textAnchor="middle"
           dominantBaseline="central"
-          fontSize="11.5"
-          fontWeight="900"
+          fontSize="14"
+          fontWeight="800"
           className="fill-[#025cbc] dark:fill-[#3898ec]"
         >
           {unitLabel}
@@ -499,7 +529,7 @@ function ClusterDial({
         const pt = polarToCartesian(
           dialCx,
           dialCy,
-          item.radius ?? 26,
+          item.radius ?? 35,
           item.angleDeg,
         );
         const leftPct = (pt.x / 220) * 100;
@@ -518,7 +548,7 @@ function ClusterDial({
         );
       })}
 
-      <div className="absolute bottom-1.5 sm:bottom-2 flex flex-col items-center pointer-events-none">
+      <div className="absolute bottom-1 sm:bottom-1.5 flex flex-col items-center pointer-events-none">
         <span className="text-xl sm:text-[23px] font-black tabular-nums tracking-tight leading-none text-[var(--text-main)]">
           {displayValue}
         </span>
@@ -888,9 +918,9 @@ export default function DashboardPage() {
         key: "pucc",
         label: pucRed ? "PUCC urgent (<=5d)" : "PUCC due (<=15d)",
         severity: pucRed ? "red" : "amber",
-        icon: AlertTriangle,
-        angleDeg: -68,
-        radius: 26,
+        icon: ExhaustSystemIcon,
+        angleDeg: -52,
+        radius: 35,
       });
     }
     if (insRed || insAmber) {
@@ -898,7 +928,7 @@ export default function DashboardPage() {
         key: "insurance",
         label: insRed ? "Insurance urgent (<=7d)" : "Insurance due (<=30d)",
         severity: insRed ? "red" : "amber",
-        icon: ShieldAlert,
+        icon: FileText,
         angleDeg: 44,
         radius: 35,
       });
@@ -1331,11 +1361,11 @@ export default function DashboardPage() {
         )}
 
         {/* 2. Dual Cluster Dials + Spent Overview Tile */}
-        <div className="funky-card p-5 sm:p-6 relative overflow-hidden max-w-full">
+        <div className="funky-card py-5 px-5 sm:py-6 sm:px-6 relative overflow-hidden max-w-full">
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
             <Link
               href={user ? "/logs?filter=fuel" : "/"}
-              className="sm:col-span-6 my-auto flex items-center justify-center gap-0 px-1.5 py-2.5 sm:px-2.5 sm:py-3 rounded-2xl bg-[var(--accent-secondary)] border border-[var(--border-color)] hover:brightness-105 transition-all min-w-0"
+              className="sm:col-span-6 flex items-center justify-center gap-0 px-1.5 py-2.5 sm:px-2.5 sm:py-3 rounded-2xl bg-[var(--accent-secondary)] border border-[var(--border-color)] hover:brightness-105 transition-all min-w-0"
             >
               <ClusterDial
                 uid="avg"
@@ -1351,8 +1381,7 @@ export default function DashboardPage() {
                 telltales={leftGaugeTelltales}
               />
 
-              {/* Vertically centered middle stack */}
-              <div className="flex flex-col items-center justify-center text-center gap-0.5 px-0.5 my-auto shrink-0 tabular-nums -mx-1.5 z-10">
+              <div className="flex flex-col items-center justify-center text-center gap-0.5 px-0.5 self-center shrink-0 tabular-nums -mx-1.5 z-10">
                 {centerTopTelltale && (
                   <div
                     title={centerTopTelltale.label}
@@ -1416,7 +1445,7 @@ export default function DashboardPage() {
 
             <Link
               href={user ? "/logs?filter=all" : "/"}
-              className="sm:col-span-6 my-auto flex flex-col justify-between gap-3 p-4 rounded-2xl bg-[var(--accent-secondary)] border border-[var(--border-color)] hover:brightness-105 transition-all min-w-0"
+              className="sm:col-span-6 flex flex-col justify-between gap-3 p-4 rounded-2xl bg-[var(--accent-secondary)] border border-[var(--border-color)] hover:brightness-105 transition-all min-w-0"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
