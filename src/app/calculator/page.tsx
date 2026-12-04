@@ -10,11 +10,11 @@ import React, {
 import { useApp } from "@/context/AppContext";
 import { useDashboardTheme } from "@/hooks/useDashboardTheme";
 import { supabase } from "@/lib/supabase";
+import RouteCorridor, { CorridorCoords } from "@/components/RouteCorridor";
 import Link from "next/link";
 import {
   Navigation,
   ExternalLink,
-  Route,
   MapPin,
   LocateFixed,
   Loader2,
@@ -45,10 +45,7 @@ interface PlaceSuggestion {
   suggestedFare?: number;
 }
 
-interface Coords {
-  lat: number;
-  lon: number;
-}
+type Coords = CorridorCoords;
 
 interface SavedRouteItem {
   id: string;
@@ -81,7 +78,6 @@ interface VehicleChecklistState {
   items: ChecklistItem[];
 }
 
-const OSM_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const RECENT_ROUTES_STORAGE_KEY = "atlas_recent_routes_v1";
 const NHAI_PLAZAS_CACHE_KEY = "atlas_nhai_toll_plazas_v1";
 const CHECKLIST_STORAGE_KEY = "atlas_pretrip_checklist_v1";
@@ -253,65 +249,6 @@ function formatDriveDuration(totalSeconds: number): string {
   return `~${hours} hr ${mins} min`;
 }
 
-function latLonToWorldPixel(lat: number, lon: number, zoom: number) {
-  const scale = 256 * Math.pow(2, zoom);
-  const x = ((lon + 180) / 360) * scale;
-  const clampedLat = Math.max(-85.05112878, Math.min(85.05112878, lat));
-  const rad = (clampedLat * Math.PI) / 180;
-  const y =
-    ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * scale;
-  return { x, y };
-}
-
-function worldPixelToLatLon(
-  worldX: number,
-  worldY: number,
-  zoom: number,
-): Coords {
-  const scale = 256 * Math.pow(2, zoom);
-  const lon = (worldX / scale) * 360 - 180;
-  const n = Math.PI - (2 * Math.PI * worldY) / scale;
-  const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
-  return { lat, lon };
-}
-
-function computeFitZoom(
-  points: Coords[],
-  width: number,
-  height: number,
-): number {
-  if (points.length < 2) return 11;
-  let minLat = Infinity;
-  let maxLat = -Infinity;
-  let minLon = Infinity;
-  let maxLon = -Infinity;
-
-  for (const pt of points) {
-    if (pt.lat < minLat) minLat = pt.lat;
-    if (pt.lat > maxLat) maxLat = pt.lat;
-    if (pt.lon < minLon) minLon = pt.lon;
-    if (pt.lon > maxLon) maxLon = pt.lon;
-  }
-
-  const latDiff = Math.max(0.015, maxLat - minLat);
-  const lonDiff = Math.max(0.015, maxLon - minLon);
-
-  for (let z = 14; z >= 4; z--) {
-    const p1 = latLonToWorldPixel(maxLat, minLon, z);
-    const p2 = latLonToWorldPixel(minLat, maxLon, z);
-    const spanW = Math.abs(p2.x - p1.x);
-    const spanH = Math.abs(p2.y - p1.y);
-    if (spanW <= width * 0.68 && spanH <= height * 0.62) {
-      return z;
-    }
-  }
-
-  return Math.max(
-    4,
-    Math.min(12, Math.round(8 - Math.log2(Math.max(latDiff, lonDiff)))),
-  );
-}
-
 function parseNhaiPlazaDataset(raw: unknown): TollPlazaRecord[] {
   const list = Array.isArray(raw)
     ? raw
@@ -471,7 +408,7 @@ async function searchPlacesClient(query: string): Promise<PlaceSuggestion[]> {
 }
 
 export default function TripCalculatorPage() {
-  const { user, activeVehicle, logs, theme } = useApp();
+  const { user, activeVehicle, logs } = useApp();
   const { enhancedTheme } = useDashboardTheme();
 
   const isFourWheeler = activeVehicle?.wheeler_type !== "2-Wheeler";
@@ -520,10 +457,6 @@ export default function TripCalculatorPage() {
   const [oneWayKm, setOneWayKm] = useState<number>(0);
   const [oneWayDurationSec, setOneWayDurationSec] = useState<number>(0);
   const [routeLine, setRouteLine] = useState<Coords[]>([]);
-  const [mapPan, setMapPan] = useState<{ x: number; y: number }>({
-    x: 0,
-    y: 0,
-  });
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
 
@@ -531,14 +464,6 @@ export default function TripCalculatorPage() {
   const destWrapRef = useRef<HTMLDivElement | null>(null);
   const tollWrapRef = useRef<HTMLDivElement | null>(null);
   const fuelInputRef = useRef<HTMLInputElement | null>(null);
-  const mapContainerRef = useRef<HTMLDivElement | null>(null);
-  const mapDragRef = useRef<{
-    startX: number;
-    startY: number;
-    origX: number;
-    origY: number;
-    moved: boolean;
-  } | null>(null);
 
   const checklistStorageKeyId = activeVehicle?.id || "default-vehicle";
 
@@ -813,7 +738,6 @@ export default function TripCalculatorPage() {
       setOneWayKm(0);
       setOneWayDurationSec(0);
       setRouteLine([]);
-      setMapPan({ x: 0, y: 0 });
       setErrorMsg("");
       return;
     }
@@ -833,7 +757,6 @@ export default function TripCalculatorPage() {
       setOneWayKm(0);
       setOneWayDurationSec(0);
       setRouteLine([]);
-      setMapPan({ x: 0, y: 0 });
     }
   }, [origin, destination]);
 
@@ -1045,7 +968,6 @@ export default function TripCalculatorPage() {
       setShowDestDropdown(false);
       setIsPinningTollOnMap(false);
       setAvoidedTollIds([]);
-      setMapPan({ x: 0, y: 0 });
 
       try {
         let p1 = rawOriginCoords;
@@ -1176,7 +1098,6 @@ export default function TripCalculatorPage() {
     setRouteLine([]);
     setTollCoords(null);
     setIsPinningTollOnMap(false);
-    setMapPan({ x: 0, y: 0 });
     setErrorMsg("");
   };
 
@@ -1212,6 +1133,24 @@ export default function TripCalculatorPage() {
   const startPinningTollOnMap = () => {
     setIsTollModalOpen(false);
     setIsPinningTollOnMap(true);
+  };
+
+  const handlePinCoordsFromVector = (tappedCoords: Coords) => {
+    const activeLine =
+      routeLine.length >= 2
+        ? routeLine
+        : originCoords && destCoords
+          ? [originCoords, destCoords]
+          : [];
+
+    const snapped =
+      activeLine.length > 0
+        ? snapToNearestRoutePoint(tappedCoords, activeLine)
+        : tappedCoords;
+
+    setTollCoords(snapped);
+    setIsPinningTollOnMap(false);
+    setIsTollModalOpen(true);
   };
 
   const handleSaveTollPlaza = async (e: React.FormEvent) => {
@@ -1257,7 +1196,7 @@ export default function TripCalculatorPage() {
 
       if (!resolvedCoords) {
         setTollStatusMsg(
-          "Pick a toll plaza from the list or pin its location on the route map.",
+          "Pick a toll plaza from the list or pin its location on the route corridor.",
         );
         setSavingToll(false);
         return;
@@ -1420,232 +1359,6 @@ export default function TripCalculatorPage() {
 
   const canEditFuel = isEditingFuelPrice || lastLoggedFuelRate === null;
 
-  const mapViewWidth = 560;
-  const mapViewHeight = 250;
-
-  const mapData = useMemo(() => {
-    const activePoints =
-      routeLine.length >= 2
-        ? routeLine
-        : originCoords && destCoords
-          ? [originCoords, destCoords]
-          : originCoords
-            ? [originCoords]
-            : destCoords
-              ? [destCoords]
-              : [{ lat: 22.0667, lon: 87.9258 }];
-
-    const zoom = computeFitZoom(activePoints, mapViewWidth, mapViewHeight);
-
-    const worldPts = activePoints.map((pt) =>
-      latLonToWorldPixel(pt.lat, pt.lon, zoom),
-    );
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let minY = Infinity;
-    let maxY = -Infinity;
-
-    for (const wp of worldPts) {
-      if (wp.x < minX) minX = wp.x;
-      if (wp.x > maxX) maxX = wp.x;
-      if (wp.y < minY) minY = wp.y;
-      if (wp.y > maxY) maxY = wp.y;
-    }
-
-    const centerWorldX = (minX + maxX) / 2 - mapPan.x;
-    const centerWorldY = (minY + maxY) / 2 - mapPan.y;
-
-    const toScreen = (lat: number, lon: number) => {
-      const wp = latLonToWorldPixel(lat, lon, zoom);
-      return {
-        x: wp.x - centerWorldX + mapViewWidth / 2,
-        y: wp.y - centerWorldY + mapViewHeight / 2,
-      };
-    };
-
-    const startScreen =
-      routeLine.length >= 2
-        ? toScreen(routeLine[0].lat, routeLine[0].lon)
-        : originCoords
-          ? toScreen(originCoords.lat, originCoords.lon)
-          : null;
-
-    const endScreen =
-      routeLine.length >= 2
-        ? toScreen(
-            routeLine[routeLine.length - 1].lat,
-            routeLine[routeLine.length - 1].lon,
-          )
-        : destCoords
-          ? toScreen(destCoords.lat, destCoords.lon)
-          : null;
-
-    const tollScreens = activeTripTolls.map((t) => ({
-      ...t,
-      screen: toScreen(t.lat, t.lon),
-    }));
-
-    const draftTollScreen = tollCoords
-      ? toScreen(tollCoords.lat, tollCoords.lon)
-      : null;
-
-    const screenPoints =
-      routeLine.length >= 2
-        ? routeLine.map((pt) => toScreen(pt.lat, pt.lon))
-        : startScreen && endScreen
-          ? [startScreen, endScreen]
-          : [];
-
-    const polylinePath =
-      screenPoints.length >= 2
-        ? screenPoints
-            .map(
-              (pt, idx) =>
-                `${idx === 0 ? "M" : "L"} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`,
-            )
-            .join(" ")
-        : "";
-
-    const returnPoints =
-      screenPoints.length >= 2 && roundTrip
-        ? [...screenPoints].reverse().map((pt, idx, arr) => {
-            if (idx === 0 || idx === arr.length - 1) return pt;
-            const prev = arr[idx - 1];
-            const next = arr[idx + 1];
-            const dx = next.x - prev.x;
-            const dy = next.y - prev.y;
-            const len = Math.hypot(dx, dy) || 1;
-            const nx = -dy / len;
-            const ny = dx / len;
-            return {
-              x: pt.x + nx * 4.5,
-              y: pt.y + ny * 4.5,
-            };
-          })
-        : [];
-
-    const returnPolylinePath =
-      returnPoints.length >= 2
-        ? returnPoints
-            .map(
-              (pt, idx) =>
-                `${idx === 0 ? "M" : "L"} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`,
-            )
-            .join(" ")
-        : "";
-
-    const tileSize = 256;
-    const numTiles = Math.pow(2, zoom);
-    const topLeftWorldX = centerWorldX - mapViewWidth / 2;
-    const topLeftWorldY = centerWorldY - mapViewHeight / 2;
-
-    const startTileX = Math.floor(topLeftWorldX / tileSize);
-    const endTileX = Math.floor((topLeftWorldX + mapViewWidth) / tileSize);
-    const startTileY = Math.floor(topLeftWorldY / tileSize);
-    const endTileY = Math.floor((topLeftWorldY + mapViewHeight) / tileSize);
-
-    const tiles: {
-      key: string;
-      url: string;
-      left: number;
-      top: number;
-    }[] = [];
-
-    for (let tx = startTileX; tx <= endTileX; tx++) {
-      for (let ty = startTileY; ty <= endTileY; ty++) {
-        if (ty < 0 || ty >= numTiles) continue;
-        const wrappedX = ((tx % numTiles) + numTiles) % numTiles;
-        const url = OSM_TILE_URL.replace("{z}", String(zoom))
-          .replace("{x}", String(wrappedX))
-          .replace("{y}", String(ty));
-
-        tiles.push({
-          key: `${zoom}-${wrappedX}-${ty}`,
-          url,
-          left: tx * tileSize - topLeftWorldX,
-          top: ty * tileSize - topLeftWorldY,
-        });
-      }
-    }
-
-    return {
-      zoom,
-      centerWorldX,
-      centerWorldY,
-      tiles,
-      polylinePath,
-      returnPolylinePath,
-      startScreen,
-      endScreen,
-      tollScreens,
-      draftTollScreen,
-      hasRoute: screenPoints.length >= 2 && totalDistance > 0,
-    };
-  }, [
-    routeLine,
-    originCoords,
-    destCoords,
-    mapPan,
-    totalDistance,
-    roundTrip,
-    activeTripTolls,
-    tollCoords,
-  ]);
-
-  const handleMapPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    mapDragRef.current = {
-      startX: e.clientX,
-      startY: e.clientY,
-      origX: mapPan.x,
-      origY: mapPan.y,
-      moved: false,
-    };
-  };
-
-  const handleMapPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!mapDragRef.current) return;
-    const dx = e.clientX - mapDragRef.current.startX;
-    const dy = e.clientY - mapDragRef.current.startY;
-    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
-      mapDragRef.current.moved = true;
-    }
-    setMapPan({
-      x: mapDragRef.current.origX + dx,
-      y: mapDragRef.current.origY + dy,
-    });
-  };
-
-  const handleMapPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    const wasTap = mapDragRef.current && !mapDragRef.current.moved;
-    mapDragRef.current = null;
-
-    if (wasTap && isPinningTollOnMap && mapContainerRef.current) {
-      const rect = mapContainerRef.current.getBoundingClientRect();
-      const normX = ((e.clientX - rect.left) / rect.width) * mapViewWidth;
-      const normY = ((e.clientY - rect.top) / rect.height) * mapViewHeight;
-
-      const worldX = mapData.centerWorldX - mapViewWidth / 2 + normX;
-      const worldY = mapData.centerWorldY - mapViewHeight / 2 + normY;
-      const tappedCoords = worldPixelToLatLon(worldX, worldY, mapData.zoom);
-
-      const activeLine =
-        routeLine.length >= 2
-          ? routeLine
-          : originCoords && destCoords
-            ? [originCoords, destCoords]
-            : [];
-
-      const snapped =
-        activeLine.length > 0
-          ? snapToNearestRoutePoint(tappedCoords, activeLine)
-          : tappedCoords;
-
-      setTollCoords(snapped);
-      setIsPinningTollOnMap(false);
-      setIsTollModalOpen(true);
-    }
-  };
-
   const totalChecklistCount = checklistItems.length + 1;
   const completedChecklistCount =
     checklistItems.filter((i) => i.checked).length +
@@ -1662,217 +1375,24 @@ export default function TripCalculatorPage() {
         </p>
       </div>
 
-      {/* 1. MAP */}
-      <div className="funky-card p-5 space-y-3">
-        <div className="flex items-center justify-between gap-2 text-xs font-extrabold">
-          <span className="flex items-center gap-1.5">
-            <Route className="w-4 h-4" /> Route Telemetry Trace
-          </span>
-          <span className="px-2.5 py-0.5 rounded-full bg-[var(--accent-secondary)] border border-[var(--border-color)] tabular-nums">
-            {roundTrip ? "Round-Trip" : "One-Way"} • {totalDistance.toFixed(1)}{" "}
-            km
-            {totalDurationLabel ? ` • ${totalDurationLabel}` : ""}
-          </span>
-        </div>
-
-        <div
-          ref={mapContainerRef}
-          onPointerDown={handleMapPointerDown}
-          onPointerMove={handleMapPointerMove}
-          onPointerUp={handleMapPointerUp}
-          onPointerCancel={() => {
-            mapDragRef.current = null;
-          }}
-          className={`relative w-full h-56 sm:h-64 rounded-2xl overflow-hidden border bg-[var(--accent-secondary)] select-none touch-none ${
-            isPinningTollOnMap
-              ? "border-2 border-rose-500 cursor-crosshair ring-2 ring-rose-500/30"
-              : "border-[var(--border-color)] cursor-grab active:cursor-grabbing"
-          }`}
-        >
-          <div
-            className={`absolute inset-0 pointer-events-none ${
-              theme === "dark" ? "invert hue-rotate-180 brightness-90" : ""
-            }`}
-          >
-            {mapData.tiles.map((t) => (
-              <img
-                key={t.key}
-                src={t.url}
-                alt=""
-                draggable={false}
-                style={{
-                  transform: `translate3d(${t.left}px, ${t.top}px, 0)`,
-                  width: "256px",
-                  height: "256px",
-                }}
-                className="absolute top-0 left-0 max-w-none"
-              />
-            ))}
-          </div>
-
-          <svg
-            viewBox={`0 0 ${mapViewWidth} ${mapViewHeight}`}
-            className="relative z-10 w-full h-full pointer-events-none"
-          >
-            <defs>
-              <linearGradient
-                id="routeTelemetryGrad"
-                x1="0%"
-                y1="0%"
-                x2="100%"
-                y2="0%"
-              >
-                <stop offset="0%" stopColor="#0e84eb" />
-                <stop offset="40%" stopColor="#6366f1" />
-                <stop offset="72%" stopColor="#10b981" />
-                <stop offset="100%" stopColor="#f59e0b" />
-              </linearGradient>
-            </defs>
-
-            {mapData.returnPolylinePath && (
-              <path
-                d={mapData.returnPolylinePath}
-                fill="none"
-                stroke="#f59e0b"
-                strokeWidth="3"
-                strokeDasharray="6 5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                opacity="0.9"
-              />
-            )}
-
-            {mapData.polylinePath && (
-              <>
-                <path
-                  d={mapData.polylinePath}
-                  fill="none"
-                  stroke={
-                    theme === "dark"
-                      ? "rgba(15, 23, 42, 0.75)"
-                      : "rgba(255, 255, 255, 0.85)"
-                  }
-                  strokeWidth="6.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <path
-                  d={mapData.polylinePath}
-                  fill="none"
-                  stroke={
-                    enhancedTheme ? "url(#routeTelemetryGrad)" : "#0e84eb"
-                  }
-                  strokeWidth="3.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </>
-            )}
-
-            {mapData.tollScreens.map((t) => (
-              <g key={t.location_id}>
-                <circle
-                  cx={t.screen.x}
-                  cy={t.screen.y}
-                  r="6"
-                  fill="#ef4444"
-                  stroke="#ffffff"
-                  strokeWidth="2"
-                />
-              </g>
-            ))}
-
-            {mapData.draftTollScreen && (
-              <g>
-                <circle
-                  cx={mapData.draftTollScreen.x}
-                  cy={mapData.draftTollScreen.y}
-                  r="7.5"
-                  fill="#ef4444"
-                  stroke="#ffffff"
-                  strokeWidth="2.4"
-                />
-              </g>
-            )}
-
-            {mapData.startScreen && (
-              <g>
-                <circle
-                  cx={mapData.startScreen.x}
-                  cy={mapData.startScreen.y}
-                  r="6.5"
-                  fill="#0e84eb"
-                  stroke="#ffffff"
-                  strokeWidth="2.2"
-                />
-              </g>
-            )}
-
-            {mapData.endScreen && (
-              <g>
-                <circle
-                  cx={mapData.endScreen.x}
-                  cy={mapData.endScreen.y}
-                  r="6.5"
-                  fill="#f59e0b"
-                  stroke="#ffffff"
-                  strokeWidth="2.2"
-                />
-              </g>
-            )}
-          </svg>
-
-          {isPinningTollOnMap && (
-            <div className="absolute inset-x-2.5 top-2.5 z-30 flex items-center justify-between gap-2 px-3 py-1.5 rounded-full bg-rose-600 text-white text-[11px] font-black shadow-md">
-              <span className="truncate">
-                Tap along the route line to drop toll pin
-              </span>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setIsPinningTollOnMap(false);
-                  setIsTollModalOpen(true);
-                }}
-                className="px-2 py-0.5 rounded-full bg-white/20 text-[10px] font-extrabold cursor-pointer shrink-0"
-              >
-                Cancel
-              </button>
-            </div>
-          )}
-
-          {!isPinningTollOnMap && mapData.hasRoute && (
-            <div className="absolute top-2.5 left-2.5 z-20 flex items-center gap-1.5 flex-wrap pointer-events-none">
-              <div className="px-2.5 py-1 rounded-full text-[11px] font-black tabular-nums backdrop-blur-md bg-white/85 dark:bg-slate-900/85 text-slate-900 dark:text-white border border-black/10 dark:border-white/15 shadow-sm">
-                {totalDistance.toFixed(1)} km road distance
-                {totalDurationLabel ? ` • ${totalDurationLabel}` : ""}
-              </div>
-              {roundTrip && (
-                <div className="px-2 py-1 rounded-full text-[10px] font-extrabold backdrop-blur-md bg-amber-500/20 dark:bg-amber-500/25 text-amber-900 dark:text-amber-200 border border-amber-500/40 shadow-sm">
-                  Outbound + Return
-                </div>
-              )}
-            </div>
-          )}
-
-          {!isPinningTollOnMap && (mapPan.x !== 0 || mapPan.y !== 0) && (
-            <button
-              type="button"
-              onClick={() => setMapPan({ x: 0, y: 0 })}
-              className="absolute top-2.5 right-2.5 z-20 px-2.5 py-1 rounded-full text-[10px] font-extrabold backdrop-blur-md bg-white/85 dark:bg-slate-900/85 text-slate-900 dark:text-white border border-black/10 dark:border-white/15 cursor-pointer"
-            >
-              Center Route
-            </button>
-          )}
-        </div>
-
-        <div className="flex justify-between text-[11px] font-extrabold text-[var(--text-muted)]">
-          <span>START: {origin.trim() ? origin.split(",")[0] : "—"}</span>
-          <span>
-            END: {destination.trim() ? destination.split(",")[0] : "—"}
-          </span>
-        </div>
-      </div>
+      {/* 1. VECTOR CORRIDOR */}
+      <RouteCorridor
+        originLabel={origin}
+        destLabel={destination}
+        originCoords={originCoords}
+        destCoords={destCoords}
+        routeLine={routeLine}
+        totalDistanceKm={totalDistance}
+        durationLabel={totalDurationLabel}
+        roundTrip={roundTrip}
+        tolls={activeTripTolls}
+        isPinningToll={isPinningTollOnMap}
+        onCancelPinToll={() => {
+          setIsPinningTollOnMap(false);
+          setIsTollModalOpen(true);
+        }}
+        onPinCoordsFromVector={handlePinCoordsFromVector}
+      />
 
       {/* 2. TILES (Summary Metrics + Route Tolls) */}
       <div className="grid grid-cols-3 gap-3">
@@ -1980,7 +1500,7 @@ export default function TripCalculatorPage() {
             <p className="text-xs text-[var(--text-muted)]">
               {detectedRouteTolls.length > 0
                 ? "All detected tolls are skipped for this trip. Re-searching this route will restore them."
-                : "No toll plazas matched on this stretch yet. Tap Add Toll to search NHAI plazas or pin a toll on the map."}
+                : "No toll plazas matched on this stretch yet. Tap Add Toll to search NHAI plazas or pin a toll on the corridor."}
             </p>
           ) : (
             <div className="divide-y divide-[var(--border-subtle)] text-xs">
@@ -2550,7 +2070,7 @@ export default function TripCalculatorPage() {
                   className="funky-btn px-2.5 py-1.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-300 border-rose-500/35 text-[10px] font-black inline-flex items-center gap-1 cursor-pointer shrink-0"
                 >
                   <Crosshair className="w-3 h-3" />
-                  <span>Pin on Map</span>
+                  <span>Pin on Corridor</span>
                 </button>
               </div>
 
