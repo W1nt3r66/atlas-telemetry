@@ -1356,28 +1356,32 @@ function LogsContent() {
 
       {/* Printable Report Overlay */}
       {isReportPreviewOpen && (
-        <div className="fixed inset-0 z-[60] bg-white text-slate-900 overflow-y-auto pt-4 pb-24 print:static print:inset-auto print:overflow-visible print:pt-0 print:pb-0">
+        <div
+          style={{ zIndex: 70 }}
+          className="fixed inset-0 bg-white text-slate-900 overflow-y-auto pt-24 pb-24 print:static print:inset-auto print:overflow-visible print:pt-0 print:pb-0"
+        >
+          {/* Two Floating Action Buttons: Top-Left Below Nav Bar */}
+          <div className="fixed top-20 left-4 z-[80] flex items-center gap-2 print:hidden">
+            <button
+              type="button"
+              onClick={() => setIsReportPreviewOpen(false)}
+              className="px-3.5 py-2 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-lg cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleNativePrint}
+              className="px-3.5 py-2 rounded-full bg-[#0e84eb] hover:bg-[#025cbc] text-white text-xs font-black inline-flex items-center gap-1.5 shadow-lg cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Print / Save PDF</span>
+            </button>
+          </div>
+
           <div className="max-w-4xl mx-auto px-4 sm:px-8 space-y-4">
-            <div className="flex items-center justify-between gap-3 py-2.5 px-3.5 rounded-2xl bg-slate-900 text-white shadow print:hidden">
-              <button
-                type="button"
-                onClick={() => setIsReportPreviewOpen(false)}
-                className="px-3.5 py-2 rounded-full bg-white/15 hover:bg-white/25 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <ArrowLeft className="w-4 h-4" />
-                <span>Back to Logs</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleNativePrint}
-                className="px-4 py-2 rounded-full bg-[#0e84eb] hover:bg-[#025cbc] text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>Print / Save PDF</span>
-              </button>
-            </div>
-
             <div>
               <h1 className="text-xl sm:text-2xl font-black leading-tight">
                 Atlas Telemetry &amp; Expense Report
