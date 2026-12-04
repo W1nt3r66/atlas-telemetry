@@ -198,6 +198,15 @@ function LogsContent() {
 
   const isDark = theme === "dark";
 
+  useEffect(() => {
+    if (!isReportPreviewOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isReportPreviewOpen]);
+
   const getSliceStroke = (type: LogEntry["type"]) =>
     enhancedTheme
       ? CATEGORY_THEME[type].stroke
@@ -1357,8 +1366,8 @@ function LogsContent() {
       {/* Printable Report Overlay */}
       {isReportPreviewOpen && (
         <div
-          style={{ zIndex: 70 }}
-          className="fixed inset-0 bg-white text-slate-900 overflow-y-auto pt-24 pb-24 print:static print:inset-auto print:overflow-visible print:pt-0 print:pb-0"
+          style={{ zIndex: 70, WebkitOverflowScrolling: "touch" }}
+          className="fixed inset-0 bg-white text-slate-900 overflow-y-auto overscroll-contain pt-28 pb-24 print:static print:inset-auto print:overflow-visible print:pt-0 print:pb-0"
         >
           {/* Two Floating Action Buttons: Top-Left Below Nav Bar */}
           <div className="fixed top-20 left-4 z-[80] flex items-center gap-2 print:hidden">
