@@ -30,6 +30,45 @@ import {
   KeyRound,
 } from "lucide-react";
 
+type ClusterLiveryId =
+  | "default"
+  | "ferrari"
+  | "mercedes"
+  | "redbull"
+  | "mclaren"
+  | "astonmartin";
+
+const LIVERY_STORAGE_KEY = "atlas_f1_team_theme";
+const VALID_LIVERIES: ClusterLiveryId[] = [
+  "default",
+  "ferrari",
+  "mercedes",
+  "redbull",
+  "mclaren",
+  "astonmartin",
+];
+
+function getLiveryNeedleColor(
+  livery: ClusterLiveryId,
+  enhancedTheme: boolean,
+): string {
+  switch (livery) {
+    case "ferrari":
+      return "#ef4444";
+    case "mercedes":
+      return "#00d2be";
+    case "redbull":
+      return "#3b82f6";
+    case "mclaren":
+      return "#ff8000";
+    case "astonmartin":
+      return "#10b981";
+    case "default":
+    default:
+      return enhancedTheme ? "#ef4444" : "#025cbc";
+  }
+}
+
 const TELEMETRY_DOT: Record<LogEntry["type"], string> = {
   fuel: "#0e84eb",
   expense: "#6366f1",
@@ -241,6 +280,200 @@ function getEngineOilStatus(vehicle: Vehicle, currentOdo: number) {
   };
 }
 
+function ClusterDial({
+  uid,
+  numericValue,
+  maxScale,
+  ticks,
+  displayValue,
+  subLabel,
+  needleColor,
+  enhancedTheme,
+}: {
+  uid: string;
+  numericValue: number;
+  maxScale: number;
+  ticks: number[];
+  displayValue: string;
+  subLabel: string;
+  needleColor: string;
+  enhancedTheme: boolean;
+}) {
+  const dialCx = 110;
+  const dialCy = 96;
+  const startAngle = -112;
+  const endAngle = 112;
+  const totalSweep = endAngle - startAngle;
+  const safeMax = Math.max(1, maxScale);
+  const ratio = Math.min(1, Math.max(0, numericValue / safeMax));
+  const needleAngle = startAngle + ratio * totalSweep;
+
+  const outerTickR = 89;
+  const majorTickInnerR = 78;
+  const minorTickInnerR = 83;
+  const labelR = 65;
+  const innerArcR = 50;
+
+  const neonRed = "#ef4444";
+  const activeColor = enhancedTheme ? neonRed : needleColor;
+
+  const trackArcPath = describeArc(
+    dialCx,
+    dialCy,
+    innerArcR,
+    startAngle,
+    endAngle,
+  );
+  const activeArcPath =
+    ratio > 0.005
+      ? describeArc(
+          dialCx,
+          dialCy,
+          innerArcR,
+          startAngle,
+          Math.max(startAngle + 1, needleAngle),
+        )
+      : "";
+
+  const needleTip = polarToCartesian(
+    dialCx,
+    dialCy,
+    outerTickR - 1,
+    needleAngle,
+  );
+  const needleTail = polarToCartesian(dialCx, dialCy, 14, needleAngle + 180);
+
+  return (
+    <div className="relative w-36 sm:w-40 h-32 sm:h-36 flex items-center justify-center shrink-0">
+      <svg viewBox="0 0 220 148" className="w-full h-full overflow-visible">
+        <defs>
+          <filter
+            id={`neonGlow-${uid}`}
+            x="-45%"
+            y="-45%"
+            width="190%"
+            height="190%"
+          >
+            <feGaussianBlur
+              stdDeviation={enhancedTheme ? "3" : "1.6"}
+              result="blur1"
+            />
+            <feGaussianBlur
+              stdDeviation={enhancedTheme ? "6" : "2.2"}
+              result="blur2"
+            />
+            <feMerge>
+              <feMergeNode in="blur2" />
+              <feMergeNode in="blur1" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+        </defs>
+
+        {Array.from({ length: 31 }).map((_, idx) => {
+          const angle = startAngle + (idx / 30) * totalSweep;
+          const isMajor = idx % 5 === 0;
+          const pOuter = polarToCartesian(dialCx, dialCy, outerTickR, angle);
+          const pInner = polarToCartesian(
+            dialCx,
+            dialCy,
+            isMajor ? majorTickInnerR : minorTickInnerR,
+            angle,
+          );
+          const isLit = idx / 30 <= ratio;
+
+          return (
+            <line
+              key={idx}
+              x1={pInner.x}
+              y1={pInner.y}
+              x2={pOuter.x}
+              y2={pOuter.y}
+              stroke={isLit ? activeColor : "currentColor"}
+              strokeOpacity={isLit ? 0.96 : isMajor ? 0.48 : 0.24}
+              strokeWidth={isMajor ? 2.2 : 1.2}
+              strokeLinecap="round"
+            />
+          );
+        })}
+
+        {ticks.map((val) => {
+          const angle = startAngle + (val / safeMax) * totalSweep;
+          const pos = polarToCartesian(dialCx, dialCy, labelR, angle);
+          return (
+            <text
+              key={val}
+              x={pos.x}
+              y={pos.y}
+              textAnchor="middle"
+              dominantBaseline="central"
+              fontSize="8.8"
+              fontWeight="800"
+              fill="currentColor"
+              fillOpacity="0.74"
+            >
+              {val}
+            </text>
+          );
+        })}
+
+        <path
+          d={trackArcPath}
+          fill="none"
+          stroke="currentColor"
+          strokeOpacity="0.14"
+          strokeWidth="3.5"
+          strokeLinecap="round"
+        />
+
+        {activeArcPath && (
+          <path
+            d={activeArcPath}
+            fill="none"
+            stroke={activeColor}
+            strokeWidth="4"
+            strokeLinecap="round"
+            filter={enhancedTheme ? `url(#neonGlow-${uid})` : undefined}
+          />
+        )}
+
+        <line
+          x1={needleTail.x}
+          y1={needleTail.y}
+          x2={needleTip.x}
+          y2={needleTip.y}
+          stroke={needleColor}
+          strokeWidth="3.6"
+          strokeLinecap="round"
+          filter={`url(#neonGlow-${uid})`}
+        />
+        <circle
+          cx={dialCx}
+          cy={dialCy}
+          r="5"
+          fill={enhancedTheme ? "#090d12" : "#ffffff"}
+          stroke={needleColor}
+          strokeWidth="2.4"
+        />
+        <circle cx={dialCx} cy={dialCy} r="2" fill="#ffffff" />
+      </svg>
+
+      <div className="absolute bottom-2 sm:bottom-2.5 text-center pointer-events-none">
+        <div className="text-xl sm:text-2xl font-black tabular-nums leading-none tracking-tight">
+          {displayValue}
+        </div>
+        <div
+          className={`text-[8.5px] font-extrabold uppercase tracking-[0.18em] mt-0.5 ${
+            enhancedTheme ? "text-red-400" : "text-[var(--text-muted)]"
+          }`}
+        >
+          {subLabel}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function DashboardPage() {
   const router = useRouter();
   const {
@@ -260,6 +493,9 @@ export default function DashboardPage() {
   } = useApp();
   const { enhancedTheme } = useDashboardTheme();
   const liveWeather = useLiveWashWeather();
+
+  const [clusterLivery, setClusterLivery] =
+    useState<ClusterLiveryId>("default");
 
   const [loginIdentifier, setLoginIdentifier] = useState("");
   const [loginSecret, setLoginSecret] = useState("");
@@ -287,6 +523,45 @@ export default function DashboardPage() {
   const [logsExpanded, setLogsExpanded] = useState(false);
   const [swipeOffset, setSwipeOffset] = useState(0);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    const syncLivery = () => {
+      try {
+        const attr = document.documentElement.dataset.f1Team as
+          | ClusterLiveryId
+          | undefined;
+        const saved = window.localStorage.getItem(
+          LIVERY_STORAGE_KEY,
+        ) as ClusterLiveryId | null;
+        const candidate = attr || saved;
+        if (candidate && VALID_LIVERIES.includes(candidate)) {
+          setClusterLivery(candidate);
+        } else {
+          setClusterLivery("default");
+        }
+      } catch {
+        setClusterLivery("default");
+      }
+    };
+
+    syncLivery();
+
+    const observer = new MutationObserver(syncLivery);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-f1-team"],
+    });
+
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === LIVERY_STORAGE_KEY) syncLivery();
+    };
+    window.addEventListener("storage", onStorage);
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
 
   useEffect(() => {
     const updateGreeting = () => {
@@ -393,12 +668,14 @@ export default function DashboardPage() {
       ? validMileages.reduce((a, b) => a + b, 0) / validMileages.length
       : 0;
 
+  const latestMileageNum = validMileages.length > 0 ? validMileages[0] : 0;
+
   const bestMileageNum =
     validMileages.length > 0 ? Math.max(...validMileages) : 0;
 
   const avgMileage = avgMileageNum > 0 ? avgMileageNum.toFixed(2) : "0.0";
   const latestMileage =
-    validMileages.length > 0 ? validMileages[0].toFixed(2) : "0.0";
+    latestMileageNum > 0 ? latestMileageNum.toFixed(2) : "0.0";
   const bestMileage = bestMileageNum > 0 ? bestMileageNum.toFixed(1) : "—";
 
   const currentMonth = getMonthPrefix(0);
@@ -438,6 +715,8 @@ export default function DashboardPage() {
 
   const fuelCostPerKm =
     trackedDistance > 0 ? totalFuelSpend / trackedDistance : 0;
+  const fuelCostPerKmDisplay =
+    fuelCostPerKm > 0 ? `₹${fuelCostPerKm.toFixed(1)}` : "₹0";
   const allInCostPerKm =
     trackedDistance > 0 ? totalAllSpend / trackedDistance : 0;
   const fuelShareOfCostPct =
@@ -514,50 +793,7 @@ export default function DashboardPage() {
     ? Math.min(100, Math.max(0, (kmSinceService / serviceIntervalKm) * 100))
     : 0;
 
-  const dialCx = 110;
-  const dialCy = 92;
-  const startAngle = -110;
-  const endAngle = 110;
-  const totalSweep = endAngle - startAngle;
-  const efficiencyRatio = Math.min(1, Math.max(0, avgMileageNum / 30));
-  const currentNeedleAngle = startAngle + efficiencyRatio * totalSweep;
-
-  const outerTickR = 82;
-  const majorTickInnerR = 73;
-  const minorTickInnerR = 77;
-  const labelR = 62;
-  const innerArcR = 48;
-
-  const trackArcPath = describeArc(
-    dialCx,
-    dialCy,
-    innerArcR,
-    startAngle,
-    endAngle,
-  );
-  const activeArcPath =
-    efficiencyRatio > 0.005
-      ? describeArc(
-          dialCx,
-          dialCy,
-          innerArcR,
-          startAngle,
-          Math.max(startAngle + 1, currentNeedleAngle),
-        )
-      : "";
-
-  const needleTip = polarToCartesian(
-    dialCx,
-    dialCy,
-    outerTickR - 2,
-    currentNeedleAngle,
-  );
-  const needleBase = polarToCartesian(
-    dialCx,
-    dialCy,
-    innerArcR - 10,
-    currentNeedleAngle,
-  );
+  const needleColor = getLiveryNeedleColor(clusterLivery, enhancedTheme);
 
   const ringCircumference = 113.1;
   const washRingOffset = ringCircumference * (1 - washProgressPct / 100);
@@ -944,198 +1180,79 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* 2. Avg Mileage + Spent Overview Tile */}
+        {/* 2. Dual Cluster Dials + Spent Overview Tile */}
         <div className="funky-card p-5 sm:p-6 relative overflow-hidden max-w-full">
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-stretch">
             <Link
               href={user ? "/logs?filter=fuel" : "/"}
-              className="sm:col-span-6 flex flex-col items-center justify-center p-3.5 rounded-2xl bg-[var(--accent-secondary)] border border-[var(--border-color)] hover:brightness-105 transition-all min-w-0"
+              className="sm:col-span-6 flex items-center justify-center gap-1 sm:gap-1.5 p-3 rounded-2xl bg-[var(--accent-secondary)] border border-[var(--border-color)] hover:brightness-105 transition-all min-w-0"
             >
-              <div className="relative w-56 max-w-full h-36 flex items-center justify-center">
-                <svg
-                  viewBox="0 0 220 142"
-                  className="w-full h-full overflow-visible"
-                >
-                  <defs>
-                    {enhancedTheme ? (
-                      <linearGradient
-                        id="atlasClusterGrad"
-                        x1="0%"
-                        y1="0%"
-                        x2="100%"
-                        y2="0%"
-                      >
-                        <stop offset="0%" stopColor="#f59e0b" />
-                        <stop offset="48%" stopColor="#3898ec" />
-                        <stop offset="100%" stopColor="#10b981" />
-                      </linearGradient>
-                    ) : (
-                      <linearGradient
-                        id="atlasClusterGrad"
-                        x1="0%"
-                        y1="0%"
-                        x2="100%"
-                        y2="0%"
-                      >
-                        <stop offset="0%" stopColor="#3898ec" />
-                        <stop offset="100%" stopColor="#025cbc" />
-                      </linearGradient>
-                    )}
-                    <filter
-                      id="needleGlow"
-                      x="-30%"
-                      y="-30%"
-                      width="160%"
-                      height="160%"
-                    >
-                      <feGaussianBlur stdDeviation="2.2" result="blur" />
-                      <feMerge>
-                        <feMergeNode in="blur" />
-                        <feMergeNode in="SourceGraphic" />
-                      </feMerge>
-                    </filter>
-                  </defs>
+              <ClusterDial
+                uid="avg"
+                numericValue={avgMileageNum}
+                maxScale={30}
+                ticks={[0, 5, 10, 15, 20, 25, 30]}
+                displayValue={avgMileage}
+                subLabel="Avg km/l"
+                needleColor={needleColor}
+                enhancedTheme={enhancedTheme}
+              />
 
-                  {Array.from({ length: 31 }).map((_, idx) => {
-                    const angle = startAngle + (idx / 30) * totalSweep;
-                    const isMajor = idx % 5 === 0;
-                    const pOuter = polarToCartesian(
-                      dialCx,
-                      dialCy,
-                      outerTickR,
-                      angle,
-                    );
-                    const pInner = polarToCartesian(
-                      dialCx,
-                      dialCy,
-                      isMajor ? majorTickInnerR : minorTickInnerR,
-                      angle,
-                    );
-                    const isLit = idx <= Math.round(avgMileageNum);
-                    const tickColor = enhancedTheme
-                      ? idx >= 18
-                        ? "#10b981"
-                        : idx >= 10
-                          ? "#3898ec"
-                          : "#f59e0b"
-                      : "#3898ec";
-
-                    return (
-                      <line
-                        key={idx}
-                        x1={pInner.x}
-                        y1={pInner.y}
-                        x2={pOuter.x}
-                        y2={pOuter.y}
-                        stroke={isLit ? tickColor : "currentColor"}
-                        strokeOpacity={isLit ? 0.95 : isMajor ? 0.45 : 0.22}
-                        strokeWidth={isMajor ? 2 : 1.1}
-                        strokeLinecap="round"
-                      />
-                    );
-                  })}
-
-                  {[0, 5, 10, 15, 20, 25, 30].map((val) => {
-                    const angle = startAngle + (val / 30) * totalSweep;
-                    const pos = polarToCartesian(dialCx, dialCy, labelR, angle);
-                    return (
-                      <text
-                        key={val}
-                        x={pos.x}
-                        y={pos.y}
-                        textAnchor="middle"
-                        dominantBaseline="central"
-                        fontSize="8.5"
-                        fontWeight="800"
-                        fill="currentColor"
-                        fillOpacity="0.68"
-                      >
-                        {val}
-                      </text>
-                    );
-                  })}
-
-                  <path
-                    d={trackArcPath}
-                    fill="none"
-                    stroke="currentColor"
-                    strokeOpacity="0.14"
-                    strokeWidth="3.5"
-                    strokeLinecap="round"
-                  />
-
-                  {activeArcPath && (
-                    <path
-                      d={activeArcPath}
-                      fill="none"
-                      stroke="url(#atlasClusterGrad)"
-                      strokeWidth="4"
-                      strokeLinecap="round"
-                    />
-                  )}
-
-                  <line
-                    x1={needleBase.x}
-                    y1={needleBase.y}
-                    x2={needleTip.x}
-                    y2={needleTip.y}
-                    stroke={enhancedTheme ? "#f43f5e" : "#3898ec"}
-                    strokeWidth="2.8"
-                    strokeLinecap="round"
-                    filter="url(#needleGlow)"
-                  />
-                </svg>
-
-                <div className="absolute bottom-2.5 text-center pointer-events-none">
-                  <div className="text-3xl font-black tabular-nums leading-none tracking-tight">
+              {/* Center vertical stack */}
+              <div className="flex flex-col items-center justify-center text-center gap-1 px-1 shrink-0 tabular-nums">
+                <div className="flex flex-col items-center leading-tight">
+                  <span className="text-[7.5px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+                    Avg
+                  </span>
+                  <span className="text-[10.5px] font-black text-[var(--text-main)]">
                     {avgMileage}
-                  </div>
-                  <div
-                    className={`text-[9.5px] font-extrabold uppercase tracking-[0.18em] mt-1 ${
-                      enhancedTheme
-                        ? "text-[#025cbc] dark:text-[#3898ec]"
-                        : "text-[var(--text-muted)]"
-                    }`}
-                  >
-                    Avg km/l
-                  </div>
+                  </span>
+                </div>
+
+                <div className="flex flex-col items-center leading-tight">
+                  <span className="text-[7.5px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+                    Last
+                  </span>
+                  <span className="text-[10.5px] font-black text-[var(--text-main)]">
+                    {latestMileage}
+                  </span>
+                </div>
+
+                <div className="flex flex-col items-center leading-tight">
+                  <span className="text-[7.5px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+                    Best
+                  </span>
+                  <span className="text-[10.5px] font-black text-[var(--text-main)]">
+                    {bestMileage}
+                  </span>
+                </div>
+
+                <div className="pt-0.5 border-t border-[var(--border-subtle)] flex flex-col items-center leading-tight">
+                  <span className="inline-flex items-center gap-0.5 text-[7.5px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+                    <Fuel
+                      className="w-2.5 h-2.5"
+                      style={{
+                        color: enhancedTheme ? "#ef4444" : needleColor,
+                      }}
+                    />
+                    Fuel
+                  </span>
+                  <span className="text-[10.5px] font-black text-[var(--text-main)]">
+                    {totalFuelLiters.toFixed(0)} L
+                  </span>
                 </div>
               </div>
 
-              <div className="mt-2 pt-2.5 border-t border-[var(--border-subtle)] w-full flex items-center justify-between gap-1 text-[10.5px] font-bold text-[var(--text-muted)] px-1">
-                <span className="truncate">
-                  Last:{" "}
-                  <strong
-                    className={
-                      enhancedTheme
-                        ? "text-[#025cbc] dark:text-[#60a5fa]"
-                        : "text-[var(--text-main)]"
-                    }
-                  >
-                    {latestMileage}
-                  </strong>
-                </span>
-                <span className="truncate">
-                  Best:{" "}
-                  <strong
-                    className={
-                      enhancedTheme
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : "text-[var(--text-main)]"
-                    }
-                  >
-                    {bestMileage}
-                  </strong>
-                </span>
-                <span
-                  className={`flex items-center gap-0.5 shrink-0 ${
-                    enhancedTheme ? "text-[#025cbc] dark:text-[#60a5fa]" : ""
-                  }`}
-                >
-                  <Fuel className="w-3 h-3" />
-                  {totalFuelLiters.toFixed(0)} L
-                </span>
-              </div>
+              <ClusterDial
+                uid="costkm"
+                numericValue={fuelCostPerKm}
+                maxScale={15}
+                ticks={[0, 3, 6, 9, 12, 15]}
+                displayValue={fuelCostPerKmDisplay}
+                subLabel="Cost / km"
+                needleColor={needleColor}
+                enhancedTheme={enhancedTheme}
+              />
             </Link>
 
             <Link
