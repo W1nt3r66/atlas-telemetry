@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect, useCallback } from "react";
 import { createWorker } from "tesseract.js";
 import { useApp } from "@/context/AppContext";
 import { useDashboardTheme } from "@/hooks/useDashboardTheme";
@@ -19,6 +19,21 @@ import {
 interface Props {
   isOpen: boolean;
   onClose: () => void;
+}
+
+const DRAFT_STORAGE_KEY = "atlas_add_entry_draft_v1";
+
+function getTodayDateString(): string {
+  return new Date().toISOString().split("T")[0];
+}
+
+function clearPersistedEntryDraft() {
+  try {
+    window.localStorage.removeItem(DRAFT_STORAGE_KEY);
+    window.sessionStorage.removeItem(DRAFT_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 function readFileAsDataUrl(file: File): Promise<string> {
@@ -129,22 +144,66 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
   const [entryType, setEntryType] = useState<
     "fuel" | "expense" | "service" | "wash"
   >("fuel");
-  const [date, setDate] = useState(
-    () => new Date().toISOString().split("T")[0],
-  );
+  const [date, setDate] = useState<string>(() => getTodayDateString());
   const [amount, setAmount] = useState("");
   const [fuelLiters, setFuelLiters] = useState("");
   const [isFullTank, setIsFullTank] = useState(true);
   const [odoReading, setOdoReading] = useState("");
   const [category, setCategory] = useState("Accessories");
   const [notes, setNotes] = useState("");
+  const [hasPhotoOrScan, setHasPhotoOrScan] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [scanStatus, setScanStatus] = useState<string | null>(null);
 
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
 
+  const resetAllFields = useCallback(() => {
+    setEntryType("fuel");
+    setDate(getTodayDateString());
+    setAmount("");
+    setFuelLiters("");
+    setIsFullTank(true);
+    setOdoReading("");
+    setCategory("Accessories");
+    setNotes("");
+    setHasPhotoOrScan(false);
+    setScanStatus(null);
+    if (cameraInputRef.current) cameraInputRef.current.value = "";
+    if (galleryInputRef.current) galleryInputRef.current.value = "";
+    clearPersistedEntryDraft();
+  }, []);
+
+  useEffect(() => {
+    clearPersistedEntryDraft();
+    resetAllFields();
+  }, [resetAllFields]);
+
+  useEffect(() => {
+    clearPersistedEntryDraft();
+    if (isOpen) {
+      resetAllFields();
+    }
+  }, [isOpen, resetAllFields]);
+
+  const handleDismiss = useCallback(() => {
+    resetAllFields();
+    onClose();
+  }, [onClose, resetAllFields]);
+
   if (!isOpen || !activeVehicle) return null;
+
+  const hasUnsavedEntries =
+    hasPhotoOrScan ||
+    Boolean(scanStatus) ||
+    amount.trim() !== "" ||
+    fuelLiters.trim() !== "" ||
+    odoReading.trim() !== "" ||
+    notes.trim() !== "" ||
+    entryType !== "fuel" ||
+    category !== "Accessories" ||
+    !isFullTank ||
+    date !== getTodayDateString();
 
   const latestOdo = Math.max(
     Number(activeVehicle.initial_odo || 0),
@@ -160,15 +219,12 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
   const isOdoLowerThanLast =
     numericOdo !== null && latestOdo > 0 && numericOdo < latestOdo;
 
-  const lastOdoHintClass = enhancedTheme
-    ? "text-[#025cbc] dark:text-[#60a5fa]"
-    : "text-[var(--text-muted)]";
-
   const handleReceiptScan = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
 
+    setHasPhotoOrScan(true);
     setScanning(true);
     setScanStatus("Reading image on device...");
 
@@ -248,12 +304,7 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
       notes: notes.trim(),
     });
 
-    setAmount("");
-    setFuelLiters("");
-    setIsFullTank(true);
-    setOdoReading("");
-    setNotes("");
-    setScanStatus(null);
+    resetAllFields();
     onClose();
   };
 
@@ -282,7 +333,7 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleDismiss}
             className="funky-btn p-2 rounded-full bg-[var(--accent-secondary)] cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
@@ -568,12 +619,27 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
             />
           </div>
 
-          <button
-            type="submit"
-            className="funky-btn-primary w-full py-3 rounded-full font-black text-sm mt-2 cursor-pointer"
-          >
-            Save Entry
-          </button>
+          <div className="mt-2 flex items-center gap-2">
+            <button
+              type="submit"
+              style={{ width: hasUnsavedEntries ? "70%" : "100%" }}
+              className="funky-btn-primary py-3 rounded-full font-black text-sm cursor-pointer transition-all"
+            >
+              Save Entry
+            </button>
+
+            {hasUnsavedEntries && (
+              <button
+                type="button"
+                onClick={resetAllFields}
+                style={{ width: "30%" }}
+                className="funky-btn py-3 rounded-full bg-[var(--accent-secondary)] font-extrabold text-sm flex items-center justify-center gap-1 cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5 shrink-0" />
+                <span>Clear</span>
+              </button>
+            )}
+          </div>
         </form>
       </div>
     </div>
