@@ -1,1137 +1,2273 @@
 "use client";
 
+
+
 import React, {
-  createContext,
-  useContext,
-  useState,
-  useEffect,
-  useCallback,
+
+createContext,
+
+useContext,
+
+useState,
+
+useEffect,
+
+useCallback,
+
 } from "react";
+
 import { usePathname, useRouter } from "next/navigation";
+
 import { User } from "@supabase/supabase-js";
+
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
+
 import {
-  VehicleAvatarKey,
-  AVATAR_PRESETS,
-  getSavedVehicleAvatar,
-  saveVehicleAvatar,
+
+VehicleAvatarKey,
+
+AVATAR_PRESETS,
+
+getSavedVehicleAvatar,
+
+saveVehicleAvatar,
+
 } from "@/components/VehicleAvatar";
 
+
+
 export type PowertrainType =
-  | "Petrol"
-  | "Diesel"
-  | "CNG"
-  | "Hybrid"
-  | "Electric";
+
+| "Petrol"
+
+| "Diesel"
+
+| "CNG"
+
+| "Hybrid"
+
+| "Electric";
+
 export type WheelerType = "2-Wheeler" | "3-Wheeler" | "4-Wheeler";
 
+
+
 export interface Vehicle {
-  id: string;
-  name: string;
-  plate: string;
-  manufacturer: string;
-  year: number;
-  fuel_type: PowertrainType;
-  wheeler_type: WheelerType;
-  avatar?: VehicleAvatarKey;
-  tank_capacity?: number;
-  initial_odo: number;
-  service_interval_km: number;
-  service_interval_days: number;
-  last_service_odo: number;
-  last_service_date: string;
-  last_wash_date: string;
-  oil_interval_months?: number;
-  oil_interval_km?: number;
-  last_oil_date?: string;
-  last_oil_odo?: number;
-  insurance_expiry?: string;
-  puc_expiry?: string;
-  rc_expiry?: string;
+
+id: string;
+
+name: string;
+
+plate: string;
+
+manufacturer: string;
+
+year: number;
+
+fuel_type: PowertrainType;
+
+wheeler_type: WheelerType;
+
+avatar?: VehicleAvatarKey;
+
+tank_capacity?: number;
+
+initial_odo: number;
+
+service_interval_km: number;
+
+service_interval_days: number;
+
+last_service_odo: number;
+
+last_service_date: string;
+
+last_wash_date: string;
+
+oil_interval_months?: number;
+
+oil_interval_km?: number;
+
+last_oil_date?: string;
+
+last_oil_odo?: number;
+
+insurance_expiry?: string;
+
+puc_expiry?: string;
+
+rc_expiry?: string;
+
 }
+
+
 
 export interface LogEntry {
-  id: string;
-  vehicle_id: string;
-  type: "fuel" | "expense" | "service" | "wash";
-  date: string;
-  created_at?: string | null;
-  amount: number;
-  fuel_liters?: number | null;
-  odo_reading?: number | null;
-  is_full_tank?: boolean;
-  category: string;
-  notes: string;
-  calculated_mileage?: number | null;
+
+id: string;
+
+vehicle_id: string;
+
+type: "fuel" | "expense" | "service" | "wash";
+
+date: string;
+
+created_at?: string | null;
+
+amount: number;
+
+fuel_liters?: number | null;
+
+odo_reading?: number | null;
+
+is_full_tank?: boolean;
+
+category: string;
+
+notes: string;
+
+calculated_mileage?: number | null;
+
 }
+
+
 
 export interface OwnerProfile {
-  syncId: string;
-  fullName: string;
-  email: string;
-  phone: string;
-  city: string;
+
+syncId: string;
+
+fullName: string;
+
+email: string;
+
+phone: string;
+
+city: string;
+
 }
+
+
 
 const EMPTY_OWNER: OwnerProfile = {
-  syncId: "",
-  fullName: "",
-  email: "",
-  phone: "",
-  city: "",
+
+syncId: "",
+
+fullName: "",
+
+email: "",
+
+phone: "",
+
+city: "",
+
 };
 
+
+
 function getLogSortTimestamp(entry: LogEntry): number {
-  if (entry.created_at) {
-    const parsed = Date.parse(entry.created_at);
-    if (!Number.isNaN(parsed)) return parsed;
-  }
-  const datePart = String(entry.date || "").trim();
-  if (datePart) {
-    const dayEnd = Date.parse(`${datePart}T23:59:59`);
-    if (!Number.isNaN(dayEnd)) return dayEnd;
-  }
-  return 0;
+
+if (entry.created_at) {
+
+const parsed = Date.parse(entry.created_at);
+
+if (!Number.isNaN(parsed)) return parsed;
+
 }
+
+const datePart = String(entry.date || "").trim();
+
+if (datePart) {
+
+const dayEnd = Date.parse(`${datePart}T23:59:59`);
+
+if (!Number.isNaN(dayEnd)) return dayEnd;
+
+}
+
+return 0;
+
+}
+
+
 
 function normalizeAvatarKey(
-  rawAvatar: unknown,
-  vehicleId?: string,
+
+rawAvatar: unknown,
+
+vehicleId?: string,
+
 ): VehicleAvatarKey {
-  if (
-    typeof rawAvatar === "string" &&
-    AVATAR_PRESETS.some((preset) => preset.key === rawAvatar)
-  ) {
-    return rawAvatar as VehicleAvatarKey;
-  }
-  return getSavedVehicleAvatar(vehicleId);
+
+if (
+
+typeof rawAvatar === "string" &&
+
+AVATAR_PRESETS.some((preset) => preset.key === rawAvatar)
+
+) {
+
+return rawAvatar as VehicleAvatarKey;
+
 }
+
+return getSavedVehicleAvatar(vehicleId);
+
+}
+
+
 
 function cleanVehicleManufacturer(
-  rawMakeModel: string,
-  nickname: string,
+
+rawMakeModel: string,
+
+nickname: string,
+
 ): string {
-  const tokens = rawMakeModel.trim().split(/\s+/).filter(Boolean);
-  const deduped: string[] = [];
-  for (const tok of tokens) {
-    if (
-      deduped.length === 0 ||
-      deduped[deduped.length - 1].toLowerCase() !== tok.toLowerCase()
-    ) {
-      deduped.push(tok);
-    }
-  }
-  if (
-    nickname &&
-    deduped.length > 1 &&
-    deduped[deduped.length - 1].toLowerCase() === nickname.trim().toLowerCase()
-  ) {
-    deduped.pop();
-  }
-  return deduped.join(" ");
+
+const tokens = rawMakeModel.trim().split(/\s+/).filter(Boolean);
+
+const deduped: string[] = [];
+
+for (const tok of tokens) {
+
+if (
+
+deduped.length === 0 ||
+
+deduped[deduped.length - 1].toLowerCase() !== tok.toLowerCase()
+
+) {
+
+deduped.push(tok);
+
 }
+
+}
+
+if (
+
+nickname &&
+
+deduped.length > 1 &&
+
+deduped[deduped.length - 1].toLowerCase() === nickname.trim().toLowerCase()
+
+) {
+
+deduped.pop();
+
+}
+
+return deduped.join(" ");
+
+}
+
+
 
 function recalculateAllFuelMileages(
-  allLogs: LogEntry[],
-  vehicles: Vehicle[],
+
+allLogs: LogEntry[],
+
+vehicles: Vehicle[],
+
 ): LogEntry[] {
-  const initialOdoByVehicle: Record<string, number> = {};
-  vehicles.forEach((v) => {
-    initialOdoByVehicle[v.id] = Number(v.initial_odo || 0);
-  });
 
-  const fuelLogs = allLogs
-    .filter((l) => l.type === "fuel")
-    .sort((a, b) => {
-      const dateCmp = String(a.date || "").localeCompare(String(b.date || ""));
-      if (dateCmp !== 0) return dateCmp;
-      const timeCmp = getLogSortTimestamp(a) - getLogSortTimestamp(b);
-      if (timeCmp !== 0) return timeCmp;
-      return Number(a.odo_reading || 0) - Number(b.odo_reading || 0);
-    });
+const initialOdoByVehicle: Record<string, number> = {};
 
-  const lastFullOdoByVehicle: Record<string, number> = {
-    ...initialOdoByVehicle,
-  };
-  const pendingPartialLitersByVehicle: Record<string, number> = {};
-  const mileageById: Record<string, number | null> = {};
+vehicles.forEach((v) => {
 
-  for (const entry of fuelLogs) {
-    const vId = entry.vehicle_id;
-    const odo = Number(entry.odo_reading || 0);
-    const liters = Number(entry.fuel_liters || 0);
-    const isFull = entry.is_full_tank !== false;
+initialOdoByVehicle[v.id] = Number(v.initial_odo || 0);
 
-    if (!isFull) {
-      if (liters > 0) {
-        pendingPartialLitersByVehicle[vId] =
-          (pendingPartialLitersByVehicle[vId] || 0) + liters;
-      }
-      mileageById[entry.id] = null;
-      continue;
-    }
+});
 
-    const prevFullOdo = lastFullOdoByVehicle[vId] || 0;
-    const accumulatedLiters =
-      (pendingPartialLitersByVehicle[vId] || 0) + liters;
 
-    if (
-      odo > 0 &&
-      accumulatedLiters > 0 &&
-      prevFullOdo > 0 &&
-      odo > prevFullOdo
-    ) {
-      mileageById[entry.id] = Number(
-        ((odo - prevFullOdo) / accumulatedLiters).toFixed(2),
-      );
-    } else {
-      mileageById[entry.id] = null;
-    }
 
-    pendingPartialLitersByVehicle[vId] = 0;
-    if (odo > 0) {
-      lastFullOdoByVehicle[vId] = odo;
-    }
-  }
+const fuelLogs = allLogs
 
-  return allLogs
-    .map((l) =>
-      l.type === "fuel"
-        ? {
-            ...l,
-            is_full_tank: l.is_full_tank !== false,
-            calculated_mileage: mileageById[l.id] ?? null,
-          }
-        : l,
-    )
-    .sort((a, b) => {
-      const tsDiff = getLogSortTimestamp(b) - getLogSortTimestamp(a);
-      if (tsDiff !== 0) return tsDiff;
-      const dateCmp = String(b.date || "").localeCompare(String(a.date || ""));
-      if (dateCmp !== 0) return dateCmp;
-      return Number(b.odo_reading || 0) - Number(a.odo_reading || 0);
-    });
+.filter((l) => l.type === "fuel")
+
+.sort((a, b) => {
+
+const dateCmp = String(a.date || "").localeCompare(String(b.date || ""));
+
+if (dateCmp !== 0) return dateCmp;
+
+const timeCmp = getLogSortTimestamp(a) - getLogSortTimestamp(b);
+
+if (timeCmp !== 0) return timeCmp;
+
+return Number(a.odo_reading || 0) - Number(b.odo_reading || 0);
+
+});
+
+
+
+const lastFullOdoByVehicle: Record<string, number> = {
+
+...initialOdoByVehicle,
+
+};
+
+const pendingPartialLitersByVehicle: Record<string, number> = {};
+
+const mileageById: Record<string, number | null> = {};
+
+
+
+for (const entry of fuelLogs) {
+
+const vId = entry.vehicle_id;
+
+const odo = Number(entry.odo_reading || 0);
+
+const liters = Number(entry.fuel_liters || 0);
+
+const isFull = entry.is_full_tank !== false;
+
+
+
+if (!isFull) {
+
+if (liters > 0) {
+
+pendingPartialLitersByVehicle[vId] =
+
+(pendingPartialLitersByVehicle[vId] || 0) + liters;
+
 }
+
+mileageById[entry.id] = null;
+
+continue;
+
+}
+
+
+
+const prevFullOdo = lastFullOdoByVehicle[vId] || 0;
+
+const accumulatedLiters =
+
+(pendingPartialLitersByVehicle[vId] || 0) + liters;
+
+
+
+if (
+
+odo > 0 &&
+
+accumulatedLiters > 0 &&
+
+prevFullOdo > 0 &&
+
+odo > prevFullOdo
+
+) {
+
+mileageById[entry.id] = Number(
+
+((odo - prevFullOdo) / accumulatedLiters).toFixed(2),
+
+);
+
+} else {
+
+mileageById[entry.id] = null;
+
+}
+
+
+
+pendingPartialLitersByVehicle[vId] = 0;
+
+if (odo > 0) {
+
+lastFullOdoByVehicle[vId] = odo;
+
+}
+
+}
+
+
+
+return allLogs
+
+.map((l) =>
+
+l.type === "fuel"
+
+? {
+
+...l,
+
+is_full_tank: l.is_full_tank !== false,
+
+calculated_mileage: mileageById[l.id] ?? null,
+
+}
+
+: l,
+
+)
+
+.sort((a, b) => {
+
+const tsDiff = getLogSortTimestamp(b) - getLogSortTimestamp(a);
+
+if (tsDiff !== 0) return tsDiff;
+
+const dateCmp = String(b.date || "").localeCompare(String(a.date || ""));
+
+if (dateCmp !== 0) return dateCmp;
+
+return Number(b.odo_reading || 0) - Number(a.odo_reading || 0);
+
+});
+
+}
+
+
 
 function extractNonFuelItemLabel(e: any, fallbackCategory: string): string {
-  const validParts: string[] = [];
-  const seen = new Set<string>();
 
-  const vendor = [e.workshop, e.vendor, e.store, e.platform, e.station]
-    .find((v) => typeof v === "string" && v.trim().length > 0)
-    ?.trim();
+const validParts: string[] = [];
 
-  if (vendor) {
-    seen.add(vendor.toLowerCase());
-    validParts.push(vendor);
-  }
+const seen = new Set<string>();
 
-  const candidates = [
-    e.name,
-    e.itemName,
-    e.item_name,
-    e.item,
-    e.product,
-    e.productName,
-    e.title,
-    e.label,
-    e.notes,
-    e.note,
-    e.description,
-    e.remarks,
-    e.detail,
-  ];
 
-  for (const rawVal of candidates) {
-    if (!rawVal || typeof rawVal !== "string") continue;
-    const trimmed = rawVal.trim();
-    const lower = trimmed.toLowerCase();
-    if (!trimmed || lower === "full tank" || lower === "fuel fill") continue;
-    if (!seen.has(lower)) {
-      seen.add(lower);
-      validParts.push(trimmed);
-    }
-  }
 
-  return validParts.length > 0 ? validParts.join(" • ") : fallbackCategory;
+const vendor = [e.workshop, e.vendor, e.store, e.platform, e.station]
+
+.find((v) => typeof v === "string" && v.trim().length > 0)
+
+?.trim();
+
+
+
+if (vendor) {
+
+seen.add(vendor.toLowerCase());
+
+validParts.push(vendor);
+
 }
+
+
+
+const candidates = [
+
+e.name,
+
+e.itemName,
+
+e.item_name,
+
+e.item,
+
+e.product,
+
+e.productName,
+
+e.title,
+
+e.label,
+
+e.notes,
+
+e.note,
+
+e.description,
+
+e.remarks,
+
+e.detail,
+
+];
+
+
+
+for (const rawVal of candidates) {
+
+if (!rawVal || typeof rawVal !== "string") continue;
+
+const trimmed = rawVal.trim();
+
+const lower = trimmed.toLowerCase();
+
+if (!trimmed || lower === "full tank" || lower === "fuel fill") continue;
+
+if (!seen.has(lower)) {
+
+seen.add(lower);
+
+validParts.push(trimmed);
+
+}
+
+}
+
+
+
+return validParts.length > 0 ? validParts.join(" • ") : fallbackCategory;
+
+}
+
+
 
 function parseMotorlyGarageData(raw: any, fallbackEmail?: string) {
-  const today = new Date().toISOString().split("T")[0];
 
-  const rawVehicles =
-    Array.isArray(raw?.vehicles) && raw.vehicles.length > 0
-      ? raw.vehicles
-      : raw?.car && Object.keys(raw.car).length > 0
-        ? [raw.car]
-        : [];
+const today = new Date().toISOString().split("T")[0];
 
-  const mappedVehicles: Vehicle[] = rawVehicles.map((v: any, idx: number) => {
-    const rawFuel = String(v.fuelType || v.fuel_type || "Petrol").toLowerCase();
-    let fuel_type: PowertrainType = "Petrol";
-    if (rawFuel.includes("diesel")) fuel_type = "Diesel";
-    else if (rawFuel.includes("cng")) fuel_type = "CNG";
-    else if (rawFuel.includes("hybrid")) fuel_type = "Hybrid";
-    else if (rawFuel.includes("ev") || rawFuel.includes("electric"))
-      fuel_type = "Electric";
 
-    const rawType = String(v.wheeler_type || v.type || "car").toLowerCase();
-    let wheeler_type: WheelerType = "4-Wheeler";
-    if (
-      rawType.includes("2") ||
-      rawType.includes("bike") ||
-      rawType.includes("scooter")
-    ) {
-      wheeler_type = "2-Wheeler";
-    } else if (rawType.includes("3") || rawType.includes("auto")) {
-      wheeler_type = "3-Wheeler";
-    }
 
-    const fullMakeModel = [v.make, v.model].filter(Boolean).join(" ").trim();
-    const displayName =
-      v.nickname || v.name || v.model || fullMakeModel || `Vehicle ${idx + 1}`;
-    const cleanedManufacturer = cleanVehicleManufacturer(
-      v.manufacturer || fullMakeModel || "",
-      displayName,
-    );
-    const vehicleId = v.id || `motorly-v-${idx}`;
-    const resolvedAvatar = normalizeAvatarKey(v.avatar, vehicleId);
-    saveVehicleAvatar(vehicleId, resolvedAvatar);
+const rawVehicles =
 
-    const lastServiceOdo = Number(v.last_service_odo ?? v.initial_odo ?? 0);
-    const lastServiceDate = v.last_service_date || today;
+Array.isArray(raw?.vehicles) && raw.vehicles.length > 0
 
-    return {
-      id: vehicleId,
-      name: displayName,
-      plate: String(v.registration || v.plate || "").toUpperCase(),
-      manufacturer: cleanedManufacturer,
-      year: Number(v.year) || new Date().getFullYear(),
-      fuel_type,
-      wheeler_type,
-      avatar: resolvedAvatar,
-      tank_capacity: Number(v.tank ?? v.tank_capacity ?? 0) || undefined,
-      initial_odo: Number(v.initial_odo ?? v.odometer ?? 0),
-      service_interval_km: Number(
-        v.serviceInterval ?? v.service_interval_km ?? 10000,
-      ),
-      service_interval_days: Number(v.service_interval_days ?? 365),
-      last_service_odo: lastServiceOdo,
-      last_service_date: lastServiceDate,
-      last_wash_date: v.last_wash_date || today,
-      oil_interval_months: Number(v.oil_interval_months ?? 6),
-      oil_interval_km: Number(v.oil_interval_km ?? 5000),
-      last_oil_date: v.last_oil_date || lastServiceDate,
-      last_oil_odo: Number(v.last_oil_odo ?? lastServiceOdo),
-      insurance_expiry: v.insurance_expiry || "",
-      puc_expiry: v.puc_expiry || "",
-      rc_expiry: v.rc_expiry || "",
-    };
-  });
+? raw.vehicles
 
-  const defaultVehicleId =
-    raw?.activeVehicleId &&
-    mappedVehicles.some((v) => v.id === raw.activeVehicleId)
-      ? raw.activeVehicleId
-      : mappedVehicles[0]?.id || "";
+: raw?.car && Object.keys(raw.car).length > 0
 
-  const rawFuelArray = Array.isArray(raw?.fuel) ? [...raw.fuel] : [];
-  const actualFuelItems: any[] = [];
-  const misplacedExpenseItems: any[] = [];
+? [raw.car]
 
-  rawFuelArray.forEach((item: any) => {
-    const liters = Number(item.liters ?? item.fuel_liters ?? 0);
-    const catLower = String(item.category || "").toLowerCase();
-    const isNonFuelCategory =
-      catLower.includes("accessor") ||
-      catLower.includes("wash") ||
-      catLower.includes("insur") ||
-      catLower.includes("toll") ||
-      catLower.includes("park") ||
-      catLower.includes("repair") ||
-      catLower.includes("tyre") ||
-      catLower.includes("tire") ||
-      catLower.includes("expense");
+: [];
 
-    if (liters > 0 && !isNonFuelCategory) {
-      actualFuelItems.push(item);
-    } else {
-      misplacedExpenseItems.push(item);
-    }
-  });
 
-  const mappedFuelLogs: LogEntry[] = actualFuelItems.map(
-    (f: any, idx: number) => {
-      const vId = f.vehicleId || f.vehicle_id || defaultVehicleId;
-      const odo = Number(f.odometer ?? f.odo_reading ?? 0) || null;
-      const liters = Number(f.liters ?? f.fuel_liters ?? 0) || null;
-      const amount = Number(f.amount ?? 0);
-      const noteParts = [f.station, f.notes || f.note || f.description].filter(
-        Boolean,
-      );
-      const isFullTank =
-        typeof f.is_full_tank === "boolean"
-          ? f.is_full_tank
-          : typeof f.isFullTank === "boolean"
-            ? f.isFullTank
-            : true;
 
-      return {
-        id: f.id || `motorly-f-${idx}`,
-        vehicle_id: vId,
-        type: "fuel",
-        date: f.date || today,
-        created_at: f.created_at || f.createdAt || null,
-        amount,
-        fuel_liters: liters,
-        odo_reading: odo,
-        is_full_tank: isFullTank,
-        category: "Fuel",
-        notes: noteParts.join(" • ") || "Fuel Fill",
-        calculated_mileage: null,
-      };
-    },
-  );
+const mappedVehicles: Vehicle[] = rawVehicles.map((v: any, idx: number) => {
 
-  const rawExpenseList = [
-    ...(Array.isArray(raw?.expenses) ? raw.expenses : []),
-    ...misplacedExpenseItems,
-  ];
+const rawFuel = String(v.fuelType || v.fuel_type || "Petrol").toLowerCase();
 
-  const mappedExpenseLogs: LogEntry[] = rawExpenseList.map(
-    (e: any, idx: number) => {
-      const cat = String(e.category || e.type || "Accessories");
-      const lower = cat.toLowerCase();
-      let type: LogEntry["type"] = "expense";
-      if (lower.includes("service") || lower.includes("maint"))
-        type = "service";
-      else if (lower.includes("wash") || lower.includes("clean")) type = "wash";
+let fuel_type: PowertrainType = "Petrol";
 
-      const resolvedNotes = extractNonFuelItemLabel(e, cat);
+if (rawFuel.includes("diesel")) fuel_type = "Diesel";
 
-      return {
-        id: e.id || `motorly-e-${idx}`,
-        vehicle_id: e.vehicleId || e.vehicle_id || defaultVehicleId,
-        type,
-        date: e.date || today,
-        created_at: e.created_at || e.createdAt || null,
-        amount: Number(e.amount ?? 0),
-        odo_reading: Number(e.odometer ?? e.odo_reading ?? 0) || null,
-        category: cat,
-        notes: resolvedNotes,
-      };
-    },
-  );
+else if (rawFuel.includes("cng")) fuel_type = "CNG";
 
-  const allLogs = recalculateAllFuelMileages(
-    [...mappedFuelLogs, ...mappedExpenseLogs],
-    mappedVehicles,
-  );
+else if (rawFuel.includes("hybrid")) fuel_type = "Hybrid";
 
-  const rawOwner = raw?.owner || {};
-  const mappedOwner: OwnerProfile = {
-    syncId: rawOwner.syncId || "ATL-MOTORLY",
-    fullName: rawOwner.name || rawOwner.fullName || "",
-    email: rawOwner.email || fallbackEmail || "",
-    phone: rawOwner.phone || "",
-    city: rawOwner.city || "",
-  };
+else if (rawFuel.includes("ev") || rawFuel.includes("electric"))
 
-  return { mappedVehicles, allLogs, mappedOwner, activeId: defaultVehicleId };
+fuel_type = "Electric";
+
+
+
+const rawType = String(v.wheeler_type || v.type || "car").toLowerCase();
+
+let wheeler_type: WheelerType = "4-Wheeler";
+
+if (
+
+rawType.includes("2") ||
+
+rawType.includes("bike") ||
+
+rawType.includes("scooter")
+
+) {
+
+wheeler_type = "2-Wheeler";
+
+} else if (rawType.includes("3") || rawType.includes("auto")) {
+
+wheeler_type = "3-Wheeler";
+
 }
+
+
+
+const fullMakeModel = [v.make, v.model].filter(Boolean).join(" ").trim();
+
+const displayName =
+
+v.nickname || v.name || v.model || fullMakeModel || `Vehicle ${idx + 1}`;
+
+const cleanedManufacturer = cleanVehicleManufacturer(
+
+v.manufacturer || fullMakeModel || "",
+
+displayName,
+
+);
+
+const vehicleId = v.id || `motorly-v-${idx}`;
+
+const resolvedAvatar = normalizeAvatarKey(v.avatar, vehicleId);
+
+saveVehicleAvatar(vehicleId, resolvedAvatar);
+
+
+
+const lastServiceOdo = Number(v.last_service_odo ?? v.initial_odo ?? 0);
+
+const lastServiceDate = v.last_service_date || today;
+
+
+
+return {
+
+id: vehicleId,
+
+name: displayName,
+
+plate: String(v.registration || v.plate || "").toUpperCase(),
+
+manufacturer: cleanedManufacturer,
+
+year: Number(v.year) || new Date().getFullYear(),
+
+fuel_type,
+
+wheeler_type,
+
+avatar: resolvedAvatar,
+
+tank_capacity: Number(v.tank ?? v.tank_capacity ?? 0) || undefined,
+
+initial_odo: Number(v.initial_odo ?? v.odometer ?? 0),
+
+service_interval_km: Number(
+
+v.serviceInterval ?? v.service_interval_km ?? 10000,
+
+),
+
+service_interval_days: Number(v.service_interval_days ?? 365),
+
+last_service_odo: lastServiceOdo,
+
+last_service_date: lastServiceDate,
+
+last_wash_date: v.last_wash_date || today,
+
+oil_interval_months: Number(v.oil_interval_months ?? 6),
+
+oil_interval_km: Number(v.oil_interval_km ?? 5000),
+
+last_oil_date: v.last_oil_date || lastServiceDate,
+
+last_oil_odo: Number(v.last_oil_odo ?? lastServiceOdo),
+
+insurance_expiry: v.insurance_expiry || "",
+
+puc_expiry: v.puc_expiry || "",
+
+rc_expiry: v.rc_expiry || "",
+
+};
+
+});
+
+
+
+const defaultVehicleId =
+
+raw?.activeVehicleId &&
+
+mappedVehicles.some((v) => v.id === raw.activeVehicleId)
+
+? raw.activeVehicleId
+
+: mappedVehicles[0]?.id || "";
+
+
+
+const rawFuelArray = Array.isArray(raw?.fuel) ? [...raw.fuel] : [];
+
+const actualFuelItems: any[] = [];
+
+const misplacedExpenseItems: any[] = [];
+
+
+
+rawFuelArray.forEach((item: any) => {
+
+const liters = Number(item.liters ?? item.fuel_liters ?? 0);
+
+const catLower = String(item.category || "").toLowerCase();
+
+const isNonFuelCategory =
+
+catLower.includes("accessor") ||
+
+catLower.includes("wash") ||
+
+catLower.includes("insur") ||
+
+catLower.includes("toll") ||
+
+catLower.includes("park") ||
+
+catLower.includes("repair") ||
+
+catLower.includes("tyre") ||
+
+catLower.includes("tire") ||
+
+catLower.includes("expense");
+
+
+
+if (liters > 0 && !isNonFuelCategory) {
+
+actualFuelItems.push(item);
+
+} else {
+
+misplacedExpenseItems.push(item);
+
+}
+
+});
+
+
+
+const mappedFuelLogs: LogEntry[] = actualFuelItems.map(
+
+(f: any, idx: number) => {
+
+const vId = f.vehicleId || f.vehicle_id || defaultVehicleId;
+
+const odo = Number(f.odometer ?? f.odo_reading ?? 0) || null;
+
+const liters = Number(f.liters ?? f.fuel_liters ?? 0) || null;
+
+const amount = Number(f.amount ?? 0);
+
+const noteParts = [f.station, f.notes || f.note || f.description].filter(
+
+Boolean,
+
+);
+
+const isFullTank =
+
+typeof f.is_full_tank === "boolean"
+
+? f.is_full_tank
+
+: typeof f.isFullTank === "boolean"
+
+? f.isFullTank
+
+: true;
+
+
+
+return {
+
+id: f.id || `motorly-f-${idx}`,
+
+vehicle_id: vId,
+
+type: "fuel",
+
+date: f.date || today,
+
+created_at: f.created_at || f.createdAt || null,
+
+amount,
+
+fuel_liters: liters,
+
+odo_reading: odo,
+
+is_full_tank: isFullTank,
+
+category: "Fuel",
+
+notes: noteParts.join(" • ") || "Fuel Fill",
+
+calculated_mileage: null,
+
+};
+
+},
+
+);
+
+
+
+const rawExpenseList = [
+
+...(Array.isArray(raw?.expenses) ? raw.expenses : []),
+
+...misplacedExpenseItems,
+
+];
+
+
+
+const mappedExpenseLogs: LogEntry[] = rawExpenseList.map(
+
+(e: any, idx: number) => {
+
+const cat = String(e.category || e.type || "Accessories");
+
+const lower = cat.toLowerCase();
+
+let type: LogEntry["type"] = "expense";
+
+if (lower.includes("service") || lower.includes("maint"))
+
+type = "service";
+
+else if (lower.includes("wash") || lower.includes("clean")) type = "wash";
+
+
+
+const resolvedNotes = extractNonFuelItemLabel(e, cat);
+
+
+
+return {
+
+id: e.id || `motorly-e-${idx}`,
+
+vehicle_id: e.vehicleId || e.vehicle_id || defaultVehicleId,
+
+type,
+
+date: e.date || today,
+
+created_at: e.created_at || e.createdAt || null,
+
+amount: Number(e.amount ?? 0),
+
+odo_reading: Number(e.odometer ?? e.odo_reading ?? 0) || null,
+
+category: cat,
+
+notes: resolvedNotes,
+
+};
+
+},
+
+);
+
+
+
+const allLogs = recalculateAllFuelMileages(
+
+[...mappedFuelLogs, ...mappedExpenseLogs],
+
+mappedVehicles,
+
+);
+
+
+
+const rawOwner = raw?.owner || {};
+
+const mappedOwner: OwnerProfile = {
+
+syncId: rawOwner.syncId || "ATL-MOTORLY",
+
+fullName: rawOwner.name || rawOwner.fullName || "",
+
+email: rawOwner.email || fallbackEmail || "",
+
+phone: rawOwner.phone || "",
+
+city: rawOwner.city || "",
+
+};
+
+
+
+return { mappedVehicles, allLogs, mappedOwner, activeId: defaultVehicleId };
+
+}
+
+
 
 interface AppContextType {
-  theme: "light" | "dark";
-  toggleTheme: () => void;
-  user: User | null;
-  authLoading: boolean;
-  initialDataLoaded: boolean;
-  syncStatus: "signed_out" | "syncing" | "synced" | "error";
-  lastError: string | null;
-  signInWithGoogle: () => Promise<void>;
-  signInWithPassword: (
-    email: string,
-    password: string,
-  ) => Promise<{ error?: string }>;
-  signInWithSyncId: (
-    syncId: string,
-    pinOrPassword: string,
-  ) => Promise<{ error?: string }>;
-  signInWithPasskey: () => Promise<{ error?: string }>;
-  updateAccountPassword: (newPassword: string) => Promise<{ error?: string }>;
-  registerPasskey: () => Promise<{ error?: string }>;
-  signOut: () => Promise<void>;
-  vehicles: Vehicle[];
-  activeVehicle: Vehicle | null;
-  setActiveVehicleId: (id: string) => void;
-  logs: LogEntry[];
-  addLog: (entry: Omit<LogEntry, "id">) => Promise<void>;
-  updateLog: (id: string, updates: Partial<LogEntry>) => Promise<void>;
-  deleteLog: (id: string) => Promise<void>;
-  addVehicle: (v: Omit<Vehicle, "id">) => Promise<Vehicle>;
-  updateVehicle: (id: string, updates: Partial<Vehicle>) => void;
-  deleteVehicle: (id: string) => void;
-  clearAllData: () => void;
-  owner: OwnerProfile;
-  updateOwner: (updates: Partial<OwnerProfile>) => void;
-  deleteAccount: () => Promise<void>;
-  isDemoMode: boolean;
+
+theme: "light" | "dark";
+
+toggleTheme: () => void;
+
+user: User | null;
+
+authLoading: boolean;
+
+initialDataLoaded: boolean;
+
+syncStatus: "signed_out" | "syncing" | "synced" | "error";
+
+lastError: string | null;
+
+signInWithGoogle: () => Promise<void>;
+
+signInWithPassword: (
+
+email: string,
+
+password: string,
+
+) => Promise<{ error?: string }>;
+
+signInWithSyncId: (
+
+syncId: string,
+
+pinOrPassword: string,
+
+) => Promise<{ error?: string }>;
+
+signInWithPasskey: () => Promise<{ error?: string }>;
+
+updateAccountPassword: (newPassword: string) => Promise<{ error?: string }>;
+
+registerPasskey: () => Promise<{ error?: string }>;
+
+signOut: () => Promise<void>;
+
+vehicles: Vehicle[];
+
+activeVehicle: Vehicle | null;
+
+setActiveVehicleId: (id: string) => void;
+
+logs: LogEntry[];
+
+addLog: (entry: Omit<LogEntry, "id">) => Promise<void>;
+
+updateLog: (id: string, updates: Partial<LogEntry>) => Promise<void>;
+
+deleteLog: (id: string) => Promise<void>;
+
+addVehicle: (v: Omit<Vehicle, "id">) => Promise<Vehicle>;
+
+updateVehicle: (id: string, updates: Partial<Vehicle>) => void;
+
+deleteVehicle: (id: string) => void;
+
+clearAllData: () => void;
+
+owner: OwnerProfile;
+
+updateOwner: (updates: Partial<OwnerProfile>) => void;
+
+deleteAccount: () => Promise<void>;
+
+isDemoMode: boolean;
+
 }
+
+
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
+
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const router = useRouter();
-  const pathname = usePathname();
 
-  const [theme, setTheme] = useState<"light" | "dark">("light");
-  const [user, setUser] = useState<User | null>(null);
-  const [authLoading, setAuthLoading] = useState<boolean>(true);
-  const [initialDataLoaded, setInitialDataLoaded] = useState<boolean>(false);
-  const [syncStatus, setSyncStatus] = useState<
-    "signed_out" | "syncing" | "synced" | "error"
-  >("signed_out");
-  const [lastError, setLastError] = useState<string | null>(null);
-  const [rawGarageBlob, setRawGarageBlob] = useState<any>({});
+const router = useRouter();
 
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
-  const [activeVehicleId, setActiveVehicleId] = useState<string>("");
-  const [logs, setLogs] = useState<LogEntry[]>([]);
-  const [owner, setOwner] = useState<OwnerProfile>(EMPTY_OWNER);
-  const isDemoMode = !isSupabaseConfigured || !user;
+const pathname = usePathname();
 
-  useEffect(() => {
-    if (!authLoading && !user && pathname !== "/") {
-      router.replace("/");
-    }
-  }, [authLoading, user, pathname, router]);
 
-  const pushToSupabase = useCallback(
-    async (
-      currentUser: User | null,
-      nextVehicles: Vehicle[],
-      nextLogs: LogEntry[],
-      nextOwner: OwnerProfile,
-      existingBlob: any,
-    ) => {
-      if (!supabase || !currentUser) return;
-      setSyncStatus("syncing");
-      setLastError(null);
 
-      const motorlyVehicles = nextVehicles.map((v) => {
-        const cleanMake = cleanVehicleManufacturer(v.manufacturer, v.name);
-        const avatarKey = normalizeAvatarKey(v.avatar, v.id);
-        return {
-          id: v.id,
-          nickname: v.name,
-          manufacturer: cleanMake,
-          make: cleanMake,
-          model: "",
-          year: String(v.year),
-          registration: v.plate,
-          fuelType: v.fuel_type,
-          wheeler_type: v.wheeler_type,
-          avatar: avatarKey,
-          tank: v.tank_capacity ? String(v.tank_capacity) : "",
-          type: v.wheeler_type === "2-Wheeler" ? "bike" : "car",
-          serviceInterval: String(v.service_interval_km),
-          initial_odo: v.initial_odo,
-          last_service_odo: v.last_service_odo,
-          last_service_date: v.last_service_date,
-          last_wash_date: v.last_wash_date,
-          oil_interval_months: v.oil_interval_months ?? 6,
-          oil_interval_km: v.oil_interval_km ?? 5000,
-          last_oil_date: v.last_oil_date || v.last_service_date,
-          last_oil_odo: v.last_oil_odo ?? v.last_service_odo,
-          insurance_expiry: v.insurance_expiry || "",
-          puc_expiry: v.puc_expiry || "",
-          rc_expiry: v.rc_expiry || "",
-        };
-      });
+const [theme, setTheme] = useState<"light" | "dark">("light");
 
-      const fuelLogs = nextLogs
-        .filter((l) => l.type === "fuel")
-        .map((l) => ({
-          id: l.id,
-          vehicleId: l.vehicle_id,
-          date: l.date,
-          created_at: l.created_at ?? null,
-          amount: l.amount,
-          liters: l.fuel_liters ?? 0,
-          odometer: l.odo_reading ?? 0,
-          is_full_tank: l.is_full_tank !== false,
-          note: l.notes,
-          category: "Fuel",
-          calculated_mileage: l.calculated_mileage ?? null,
-        }));
+const [user, setUser] = useState<User | null>(null);
 
-      const expenseLogs = nextLogs
-        .filter((l) => l.type !== "fuel")
-        .map((l) => ({
-          id: l.id,
-          vehicleId: l.vehicle_id,
-          date: l.date,
-          created_at: l.created_at ?? null,
-          amount: l.amount,
-          category: l.category,
-          odometer: l.odo_reading ?? null,
-          name: l.notes,
-          title: l.notes,
-          note: l.notes,
-        }));
+const [authLoading, setAuthLoading] = useState<boolean>(true);
 
-      const updatedPayload = {
-        ...existingBlob,
-        car: motorlyVehicles[0] || {},
-        vehicles: motorlyVehicles,
-        fuel: fuelLogs,
-        expenses: expenseLogs,
-        activeVehicleId: nextVehicles[0]?.id || "vehicle-primary",
-        owner: {
-          ...(existingBlob?.owner || {}),
-          name: nextOwner.fullName,
-          email: nextOwner.email,
-          phone: nextOwner.phone,
-          city: nextOwner.city,
-          syncId: nextOwner.syncId,
-        },
-        updatedAt: new Date().toISOString(),
-      };
+const [initialDataLoaded, setInitialDataLoaded] = useState<boolean>(false);
 
-      setRawGarageBlob(updatedPayload);
+const [syncStatus, setSyncStatus] = useState<
 
-      const { error } = await supabase.from("user_garages").upsert(
-        {
-          user_id: currentUser.id,
-          garage_data: updatedPayload,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "user_id" },
-      );
+"signed_out" | "syncing" | "synced" | "error"
 
-      if (error) {
-        setLastError(error.message);
-        setSyncStatus("error");
-      } else {
-        setSyncStatus("synced");
-      }
-    },
-    [],
-  );
+>("signed_out");
 
-  const loadFromSupabase = useCallback(async (authUser: User) => {
-    if (!supabase) return;
-    setSyncStatus("syncing");
-    setLastError(null);
+const [lastError, setLastError] = useState<string | null>(null);
 
-    const { data, error } = await supabase
-      .from("user_garages")
-      .select("garage_data")
-      .eq("user_id", authUser.id)
-      .maybeSingle();
+const [rawGarageBlob, setRawGarageBlob] = useState<any>({});
 
-    if (error) {
-      setLastError(error.message);
-      setSyncStatus("error");
-      setInitialDataLoaded(true);
-      return;
-    }
 
-    if (data?.garage_data) {
-      setRawGarageBlob(data.garage_data);
-      const { mappedVehicles, allLogs, mappedOwner, activeId } =
-        parseMotorlyGarageData(data.garage_data, authUser.email);
 
-      setVehicles(mappedVehicles);
-      setActiveVehicleId(activeId);
-      localStorage.setItem("atlas_vehicles", JSON.stringify(mappedVehicles));
+const [vehicles, setVehicles] = useState<Vehicle[]>([]);
 
-      setLogs(allLogs);
-      localStorage.setItem("atlas_logs", JSON.stringify(allLogs));
+const [activeVehicleId, setActiveVehicleId] = useState<string>("");
 
-      const mergedOwner: OwnerProfile = {
-        ...mappedOwner,
-        syncId: "ATL-" + authUser.id.slice(0, 6).toUpperCase(),
-        email: mappedOwner.email || authUser.email || "",
-        fullName:
-          mappedOwner.fullName || authUser.user_metadata?.full_name || "",
-      };
-      setOwner(mergedOwner);
-      localStorage.setItem("atlas_owner", JSON.stringify(mergedOwner));
-    } else {
-      const newOwner: OwnerProfile = {
-        syncId: "ATL-" + authUser.id.slice(0, 6).toUpperCase(),
-        fullName: authUser.user_metadata?.full_name || "",
-        email: authUser.email || "",
-        phone: "",
-        city: "",
-      };
-      setVehicles([]);
-      setLogs([]);
-      setActiveVehicleId("");
-      setOwner(newOwner);
-      localStorage.setItem("atlas_vehicles", JSON.stringify([]));
-      localStorage.setItem("atlas_logs", JSON.stringify([]));
-      localStorage.setItem("atlas_owner", JSON.stringify(newOwner));
-    }
-    setSyncStatus("synced");
-    setInitialDataLoaded(true);
-  }, []);
+const [logs, setLogs] = useState<LogEntry[]>([]);
 
-  useEffect(() => {
-    const savedTheme = localStorage.getItem("atlas_theme") as
-      | "light"
-      | "dark"
-      | null;
-    if (savedTheme) {
-      setTheme(savedTheme);
-      document.documentElement.classList.toggle("dark", savedTheme === "dark");
-    }
+const [owner, setOwner] = useState<OwnerProfile>(EMPTY_OWNER);
 
-    try {
-      const cachedVehicles: Vehicle[] = JSON.parse(
-        localStorage.getItem("atlas_vehicles") || "[]",
-      );
-      const cachedLogs = JSON.parse(localStorage.getItem("atlas_logs") || "[]");
-      const cachedOwner = JSON.parse(
-        localStorage.getItem("atlas_owner") || "null",
-      );
-      if (Array.isArray(cachedVehicles) && cachedVehicles.length > 0) {
-        const hydratedVehicles = cachedVehicles.map((v) => ({
-          ...v,
-          avatar: normalizeAvatarKey(v.avatar, v.id),
-        }));
-        setVehicles(hydratedVehicles);
-        setActiveVehicleId(hydratedVehicles[0].id);
-      }
-      if (Array.isArray(cachedLogs) && cachedLogs.length > 0) {
-        setLogs(recalculateAllFuelMileages(cachedLogs, cachedVehicles));
-      }
-      if (cachedOwner) {
-        setOwner(cachedOwner);
-      }
-    } catch {
-      // Ignore malformed cache
-    }
+const isDemoMode = !isSupabaseConfigured || !user;
 
-    if (!supabase) {
-      setAuthLoading(false);
-      setInitialDataLoaded(true);
-      return;
-    }
 
-    supabase.auth.getSession().then(async ({ data: { session } }) => {
-      const currentUser = session?.user ?? null;
-      setUser(currentUser);
-      if (currentUser) {
-        await loadFromSupabase(currentUser);
-      } else {
-        setSyncStatus("signed_out");
-        setInitialDataLoaded(true);
-      }
-      setAuthLoading(false);
-    });
 
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (_event, session) => {
-      const currentUser = session?.user ?? null;
-      setUser(currentUser);
-      if (currentUser) {
-        await loadFromSupabase(currentUser);
-      } else {
-        setVehicles([]);
-        setLogs([]);
-        setActiveVehicleId("");
-        setOwner(EMPTY_OWNER);
-        setSyncStatus("signed_out");
-        setInitialDataLoaded(true);
-      }
-      setAuthLoading(false);
-    });
+useEffect(() => {
 
-    return () => subscription.unsubscribe();
-  }, [loadFromSupabase]);
+if (!authLoading && !user && pathname !== "/") {
 
-  const signInWithGoogle = async () => {
-    if (!supabase) {
-      const msg =
-        "Supabase keys missing in .env.local. Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY and restart npm run dev.";
-      setLastError(msg);
-      alert(msg);
-      return;
-    }
-    setSyncStatus("syncing");
-    const { data, error } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: {
-        redirectTo: `${window.location.origin}/`,
-      },
-    });
-    if (error) {
-      setSyncStatus("error");
-      setLastError(error.message);
-      alert(`Sign-in error: ${error.message}`);
-    } else if (data?.url) {
-      window.location.href = data.url;
-    }
-  };
+router.replace("/");
 
-  const signInWithPassword = async (
-    emailInput: string,
-    passwordInput: string,
-  ): Promise<{ error?: string }> => {
-    if (!supabase) {
-      return { error: "Supabase is not configured." };
-    }
-    const cleanEmail = emailInput.trim().toLowerCase();
-    if (!cleanEmail || !passwordInput) {
-      return { error: "Enter both your email and password." };
-    }
-    setSyncStatus("syncing");
-    const { error } = await supabase.auth.signInWithPassword({
-      email: cleanEmail,
-      password: passwordInput,
-    });
-    if (error) {
-      setSyncStatus("signed_out");
-      return { error: error.message };
-    }
-    return {};
-  };
-
-  const signInWithSyncId = async (
-    syncIdInput: string,
-    pinOrPassword: string,
-  ): Promise<{ error?: string }> => {
-    if (!supabase) {
-      return { error: "Supabase is not configured." };
-    }
-    const cleanSyncId = syncIdInput.trim().toUpperCase();
-    if (!cleanSyncId || !pinOrPassword) {
-      return { error: "Enter your Atlas Sync ID and PIN / Password." };
-    }
-    setSyncStatus("syncing");
-
-    const { data: resolvedEmail, error: rpcError } = await supabase.rpc(
-      "resolve_sync_id_email",
-      { p_sync_id: cleanSyncId },
-    );
-
-    if (rpcError) {
-      setSyncStatus("signed_out");
-      return {
-        error:
-          "Sync ID lookup is not enabled in Supabase yet. Run the resolve_sync_id_email SQL function first.",
-      };
-    }
-
-    if (!resolvedEmail || typeof resolvedEmail !== "string") {
-      setSyncStatus("signed_out");
-      return { error: `No Atlas account found for Sync ID "${cleanSyncId}".` };
-    }
-
-    const { error: signInErr } = await supabase.auth.signInWithPassword({
-      email: resolvedEmail,
-      password: pinOrPassword,
-    });
-
-    if (signInErr) {
-      setSyncStatus("signed_out");
-      return { error: signInErr.message };
-    }
-    return {};
-  };
-
-  const signInWithPasskey = async (): Promise<{ error?: string }> => {
-    if (!supabase) {
-      return { error: "Supabase is not configured." };
-    }
-    const authAny = supabase.auth as any;
-    if (typeof authAny.signInWithPasskey !== "function") {
-      return {
-        error: "Passkey authentication is unavailable in this browser.",
-      };
-    }
-    setSyncStatus("syncing");
-    const { error } = await authAny.signInWithPasskey();
-    if (error) {
-      setSyncStatus("signed_out");
-      return { error: error.message };
-    }
-    return {};
-  };
-
-  const updateAccountPassword = async (
-    newPassword: string,
-  ): Promise<{ error?: string }> => {
-    if (!supabase || !user) {
-      return { error: "Sign in first to set a password or PIN." };
-    }
-    if (newPassword.length < 6) {
-      return { error: "Password / PIN must be at least 6 characters." };
-    }
-    const { error } = await supabase.auth.updateUser({
-      password: newPassword,
-    });
-    if (error) {
-      return { error: error.message };
-    }
-    return {};
-  };
-
-  const registerPasskey = async (): Promise<{ error?: string }> => {
-    if (!supabase || !user) {
-      return { error: "Sign in first to register a passkey." };
-    }
-    const authAny = supabase.auth as any;
-    if (typeof authAny.registerPasskey !== "function") {
-      return {
-        error: "Passkey registration is unavailable in this browser.",
-      };
-    }
-    const { error } = await authAny.registerPasskey({
-      friendlyName: `${owner.fullName || "Atlas"} (${navigator.platform || "Device"})`,
-    });
-    if (error) {
-      return { error: error.message };
-    }
-    return {};
-  };
-
-  const signOut = async () => {
-    try {
-      if (supabase) {
-        await supabase.auth.signOut({ scope: "local" });
-      }
-    } catch (err) {
-      console.error("Sign out error:", err);
-    } finally {
-      localStorage.removeItem("atlas_vehicles");
-      localStorage.removeItem("atlas_logs");
-      localStorage.removeItem("atlas_owner");
-      Object.keys(localStorage).forEach((key) => {
-        if (key.startsWith("sb-")) localStorage.removeItem(key);
-      });
-
-      setUser(null);
-      setVehicles([]);
-      setLogs([]);
-      setActiveVehicleId("");
-      setOwner(EMPTY_OWNER);
-      setRawGarageBlob({});
-      setLastError(null);
-      setSyncStatus("signed_out");
-      router.replace("/");
-    }
-  };
-
-  const toggleTheme = () => {
-    const next = theme === "light" ? "dark" : "light";
-    setTheme(next);
-    localStorage.setItem("atlas_theme", next);
-    document.documentElement.classList.toggle("dark", next === "dark");
-  };
-
-  const addLog = async (entry: Omit<LogEntry, "id">) => {
-    const nowIso = new Date().toISOString();
-    const newLog: LogEntry = {
-      ...entry,
-      is_full_tank:
-        entry.type === "fuel" ? entry.is_full_tank !== false : undefined,
-      created_at: entry.created_at || nowIso,
-      id: "log-" + Date.now(),
-    };
-
-    const updatedLogs = recalculateAllFuelMileages([newLog, ...logs], vehicles);
-    setLogs(updatedLogs);
-    localStorage.setItem("atlas_logs", JSON.stringify(updatedLogs));
-
-    const isOilEntry =
-      entry.type === "service" &&
-      /oil/i.test(`${entry.category} ${entry.notes || ""}`);
-
-    let updatedVehicles = vehicles;
-    if (entry.type === "wash" || entry.type === "service") {
-      updatedVehicles = vehicles.map((v) => {
-        if (v.id !== entry.vehicle_id) return v;
-        return {
-          ...v,
-          ...(entry.type === "wash" ? { last_wash_date: entry.date } : {}),
-          ...(entry.type === "service"
-            ? {
-                last_service_date: entry.date,
-                ...(entry.odo_reading
-                  ? { last_service_odo: entry.odo_reading }
-                  : {}),
-                ...(isOilEntry
-                  ? {
-                      last_oil_date: entry.date,
-                      ...(entry.odo_reading
-                        ? { last_oil_odo: entry.odo_reading }
-                        : {}),
-                    }
-                  : {}),
-              }
-            : {}),
-        };
-      });
-      setVehicles(updatedVehicles);
-      localStorage.setItem("atlas_vehicles", JSON.stringify(updatedVehicles));
-    }
-
-    await pushToSupabase(
-      user,
-      updatedVehicles,
-      updatedLogs,
-      owner,
-      rawGarageBlob,
-    );
-  };
-
-  const updateLog = async (id: string, updates: Partial<LogEntry>) => {
-    const rawUpdated = logs.map((l) =>
-      l.id === id ? { ...l, ...updates } : l,
-    );
-    const updatedLogs = recalculateAllFuelMileages(rawUpdated, vehicles);
-    setLogs(updatedLogs);
-    localStorage.setItem("atlas_logs", JSON.stringify(updatedLogs));
-    await pushToSupabase(user, vehicles, updatedLogs, owner, rawGarageBlob);
-  };
-
-  const deleteLog = async (id: string) => {
-    const updatedLogs = recalculateAllFuelMileages(
-      logs.filter((l) => l.id !== id),
-      vehicles,
-    );
-    setLogs(updatedLogs);
-    localStorage.setItem("atlas_logs", JSON.stringify(updatedLogs));
-    await pushToSupabase(user, vehicles, updatedLogs, owner, rawGarageBlob);
-  };
-
-  const addVehicle = async (v: Omit<Vehicle, "id">): Promise<Vehicle> => {
-    const id = "veh-" + Date.now();
-    const resolvedAvatar = normalizeAvatarKey(v.avatar, id);
-    saveVehicleAvatar(id, resolvedAvatar);
-
-    const newVehicle: Vehicle = {
-      ...v,
-      id,
-      avatar: resolvedAvatar,
-      oil_interval_months: v.oil_interval_months ?? 6,
-      oil_interval_km: v.oil_interval_km ?? 5000,
-      last_oil_date: v.last_oil_date || v.last_service_date,
-      last_oil_odo: v.last_oil_odo ?? v.last_service_odo,
-    };
-    const updated = [...vehicles, newVehicle];
-    setVehicles(updated);
-    setActiveVehicleId(newVehicle.id);
-    localStorage.setItem("atlas_vehicles", JSON.stringify(updated));
-    await pushToSupabase(user, updated, logs, owner, rawGarageBlob);
-    return newVehicle;
-  };
-
-  const updateVehicle = (id: string, updates: Partial<Vehicle>) => {
-    const updated = vehicles.map((v) => {
-      if (v.id !== id) return v;
-      const nextAvatar = updates.avatar
-        ? normalizeAvatarKey(updates.avatar, id)
-        : normalizeAvatarKey(v.avatar, id);
-      if (updates.avatar) {
-        saveVehicleAvatar(id, nextAvatar);
-      }
-      return {
-        ...v,
-        ...updates,
-        avatar: nextAvatar,
-      };
-    });
-    const recalculatedLogs = recalculateAllFuelMileages(logs, updated);
-    setVehicles(updated);
-    setLogs(recalculatedLogs);
-    localStorage.setItem("atlas_vehicles", JSON.stringify(updated));
-    localStorage.setItem("atlas_logs", JSON.stringify(recalculatedLogs));
-    pushToSupabase(user, updated, recalculatedLogs, owner, rawGarageBlob);
-  };
-
-  const deleteVehicle = (id: string) => {
-    const updatedVehicles = vehicles.filter((v) => v.id !== id);
-    const updatedLogs = logs.filter((l) => l.vehicle_id !== id);
-    setVehicles(updatedVehicles);
-    setLogs(updatedLogs);
-    localStorage.setItem("atlas_vehicles", JSON.stringify(updatedVehicles));
-    localStorage.setItem("atlas_logs", JSON.stringify(updatedLogs));
-    if (activeVehicleId === id) {
-      setActiveVehicleId(updatedVehicles[0]?.id || "");
-    }
-    pushToSupabase(user, updatedVehicles, updatedLogs, owner, rawGarageBlob);
-  };
-
-  const clearAllData = () => {
-    setVehicles([]);
-    setLogs([]);
-    setActiveVehicleId("");
-    localStorage.setItem("atlas_vehicles", JSON.stringify([]));
-    localStorage.setItem("atlas_logs", JSON.stringify([]));
-    pushToSupabase(user, [], [], owner, rawGarageBlob);
-  };
-
-  const updateOwner = (updates: Partial<OwnerProfile>) => {
-    const next = { ...owner, ...updates };
-    setOwner(next);
-    localStorage.setItem("atlas_owner", JSON.stringify(next));
-    pushToSupabase(user, vehicles, logs, next, rawGarageBlob);
-  };
-
-  const deleteAccount = async () => {
-    await pushToSupabase(user, [], [], EMPTY_OWNER, {});
-    await signOut();
-  };
-
-  const activeVehicle =
-    vehicles.find((v) => v.id === activeVehicleId) || vehicles[0] || null;
-
-  return (
-    <AppContext.Provider
-      value={{
-        theme,
-        toggleTheme,
-        user,
-        authLoading,
-        initialDataLoaded,
-        syncStatus,
-        lastError,
-        signInWithGoogle,
-        signInWithPassword,
-        signInWithSyncId,
-        signInWithPasskey,
-        updateAccountPassword,
-        registerPasskey,
-        signOut,
-        vehicles,
-        activeVehicle,
-        setActiveVehicleId,
-        logs,
-        addLog,
-        updateLog,
-        deleteLog,
-        addVehicle,
-        updateVehicle,
-        deleteVehicle,
-        clearAllData,
-        owner,
-        updateOwner,
-        deleteAccount,
-        isDemoMode,
-      }}
-    >
-      {children}
-    </AppContext.Provider>
-  );
 }
 
+}, [authLoading, user, pathname, router]);
+
+
+
+const pushToSupabase = useCallback(
+
+async (
+
+currentUser: User | null,
+
+nextVehicles: Vehicle[],
+
+nextLogs: LogEntry[],
+
+nextOwner: OwnerProfile,
+
+existingBlob: any,
+
+) => {
+
+if (!supabase || !currentUser) return;
+
+setSyncStatus("syncing");
+
+setLastError(null);
+
+
+
+const motorlyVehicles = nextVehicles.map((v) => {
+
+const cleanMake = cleanVehicleManufacturer(v.manufacturer, v.name);
+
+const avatarKey = normalizeAvatarKey(v.avatar, v.id);
+
+return {
+
+id: v.id,
+
+nickname: v.name,
+
+manufacturer: cleanMake,
+
+make: cleanMake,
+
+model: "",
+
+year: String(v.year),
+
+registration: v.plate,
+
+fuelType: v.fuel_type,
+
+wheeler_type: v.wheeler_type,
+
+avatar: avatarKey,
+
+tank: v.tank_capacity ? String(v.tank_capacity) : "",
+
+type: v.wheeler_type === "2-Wheeler" ? "bike" : "car",
+
+serviceInterval: String(v.service_interval_km),
+
+initial_odo: v.initial_odo,
+
+last_service_odo: v.last_service_odo,
+
+last_service_date: v.last_service_date,
+
+last_wash_date: v.last_wash_date,
+
+oil_interval_months: v.oil_interval_months ?? 6,
+
+oil_interval_km: v.oil_interval_km ?? 5000,
+
+last_oil_date: v.last_oil_date || v.last_service_date,
+
+last_oil_odo: v.last_oil_odo ?? v.last_service_odo,
+
+insurance_expiry: v.insurance_expiry || "",
+
+puc_expiry: v.puc_expiry || "",
+
+rc_expiry: v.rc_expiry || "",
+
+};
+
+});
+
+
+
+const fuelLogs = nextLogs
+
+.filter((l) => l.type === "fuel")
+
+.map((l) => ({
+
+id: l.id,
+
+vehicleId: l.vehicle_id,
+
+date: l.date,
+
+created_at: l.created_at ?? null,
+
+amount: l.amount,
+
+liters: l.fuel_liters ?? 0,
+
+odometer: l.odo_reading ?? 0,
+
+is_full_tank: l.is_full_tank !== false,
+
+note: l.notes,
+
+category: "Fuel",
+
+calculated_mileage: l.calculated_mileage ?? null,
+
+}));
+
+
+
+const expenseLogs = nextLogs
+
+.filter((l) => l.type !== "fuel")
+
+.map((l) => ({
+
+id: l.id,
+
+vehicleId: l.vehicle_id,
+
+date: l.date,
+
+created_at: l.created_at ?? null,
+
+amount: l.amount,
+
+category: l.category,
+
+odometer: l.odo_reading ?? null,
+
+name: l.notes,
+
+title: l.notes,
+
+note: l.notes,
+
+}));
+
+
+
+const updatedPayload = {
+
+...existingBlob,
+
+car: motorlyVehicles[0] || {},
+
+vehicles: motorlyVehicles,
+
+fuel: fuelLogs,
+
+expenses: expenseLogs,
+
+activeVehicleId: nextVehicles[0]?.id || "vehicle-primary",
+
+owner: {
+
+...(existingBlob?.owner || {}),
+
+name: nextOwner.fullName,
+
+email: nextOwner.email,
+
+phone: nextOwner.phone,
+
+city: nextOwner.city,
+
+syncId: nextOwner.syncId,
+
+},
+
+updatedAt: new Date().toISOString(),
+
+};
+
+
+
+setRawGarageBlob(updatedPayload);
+
+
+
+const { error } = await supabase.from("user_garages").upsert(
+
+{
+
+user_id: currentUser.id,
+
+garage_data: updatedPayload,
+
+updated_at: new Date().toISOString(),
+
+},
+
+{ onConflict: "user_id" },
+
+);
+
+
+
+if (error) {
+
+setLastError(error.message);
+
+setSyncStatus("error");
+
+} else {
+
+setSyncStatus("synced");
+
+}
+
+},
+
+[],
+
+);
+
+
+
+const loadFromSupabase = useCallback(async (authUser: User) => {
+
+if (!supabase) return;
+
+setSyncStatus("syncing");
+
+setLastError(null);
+
+
+
+const { data, error } = await supabase
+
+.from("user_garages")
+
+.select("garage_data")
+
+.eq("user_id", authUser.id)
+
+.maybeSingle();
+
+
+
+if (error) {
+
+setLastError(error.message);
+
+setSyncStatus("error");
+
+setInitialDataLoaded(true);
+
+return;
+
+}
+
+
+
+if (data?.garage_data) {
+
+setRawGarageBlob(data.garage_data);
+
+const { mappedVehicles, allLogs, mappedOwner, activeId } =
+
+parseMotorlyGarageData(data.garage_data, authUser.email);
+
+
+
+setVehicles(mappedVehicles);
+
+setActiveVehicleId(activeId);
+
+localStorage.setItem("atlas_vehicles", JSON.stringify(mappedVehicles));
+
+
+
+setLogs(allLogs);
+
+localStorage.setItem("atlas_logs", JSON.stringify(allLogs));
+
+
+
+const mergedOwner: OwnerProfile = {
+
+...mappedOwner,
+
+syncId: "ATL-" + authUser.id.slice(0, 6).toUpperCase(),
+
+email: mappedOwner.email || authUser.email || "",
+
+fullName:
+
+mappedOwner.fullName || authUser.user_metadata?.full_name || "",
+
+};
+
+setOwner(mergedOwner);
+
+localStorage.setItem("atlas_owner", JSON.stringify(mergedOwner));
+
+} else {
+
+const newOwner: OwnerProfile = {
+
+syncId: "ATL-" + authUser.id.slice(0, 6).toUpperCase(),
+
+fullName: authUser.user_metadata?.full_name || "",
+
+email: authUser.email || "",
+
+phone: "",
+
+city: "",
+
+};
+
+setVehicles([]);
+
+setLogs([]);
+
+setActiveVehicleId("");
+
+setOwner(newOwner);
+
+localStorage.setItem("atlas_vehicles", JSON.stringify([]));
+
+localStorage.setItem("atlas_logs", JSON.stringify([]));
+
+localStorage.setItem("atlas_owner", JSON.stringify(newOwner));
+
+}
+
+setSyncStatus("synced");
+
+setInitialDataLoaded(true);
+
+}, []);
+
+
+
+useEffect(() => {
+
+const savedTheme = localStorage.getItem("atlas_theme") as
+
+| "light"
+
+| "dark"
+
+| null;
+
+if (savedTheme) {
+
+setTheme(savedTheme);
+
+document.documentElement.classList.toggle("dark", savedTheme === "dark");
+
+}
+
+
+
+try {
+
+const cachedVehicles: Vehicle[] = JSON.parse(
+
+localStorage.getItem("atlas_vehicles") || "[]",
+
+);
+
+const cachedLogs = JSON.parse(localStorage.getItem("atlas_logs") || "[]");
+
+const cachedOwner = JSON.parse(
+
+localStorage.getItem("atlas_owner") || "null",
+
+);
+
+if (Array.isArray(cachedVehicles) && cachedVehicles.length > 0) {
+
+const hydratedVehicles = cachedVehicles.map((v) => ({
+
+...v,
+
+avatar: normalizeAvatarKey(v.avatar, v.id),
+
+}));
+
+setVehicles(hydratedVehicles);
+
+setActiveVehicleId(hydratedVehicles[0].id);
+
+}
+
+if (Array.isArray(cachedLogs) && cachedLogs.length > 0) {
+
+setLogs(recalculateAllFuelMileages(cachedLogs, cachedVehicles));
+
+}
+
+if (cachedOwner) {
+
+setOwner(cachedOwner);
+
+}
+
+} catch {
+
+// Ignore malformed cache
+
+}
+
+
+
+if (!supabase) {
+
+setAuthLoading(false);
+
+setInitialDataLoaded(true);
+
+return;
+
+}
+
+
+
+supabase.auth.getSession().then(async ({ data: { session } }) => {
+
+const currentUser = session?.user ?? null;
+
+setUser(currentUser);
+
+if (currentUser) {
+
+await loadFromSupabase(currentUser);
+
+} else {
+
+setSyncStatus("signed_out");
+
+setInitialDataLoaded(true);
+
+}
+
+setAuthLoading(false);
+
+});
+
+
+
+const {
+
+data: { subscription },
+
+} = supabase.auth.onAuthStateChange(async (_event, session) => {
+
+const currentUser = session?.user ?? null;
+
+setUser(currentUser);
+
+if (currentUser) {
+
+await loadFromSupabase(currentUser);
+
+} else {
+
+setVehicles([]);
+
+setLogs([]);
+
+setActiveVehicleId("");
+
+setOwner(EMPTY_OWNER);
+
+setSyncStatus("signed_out");
+
+setInitialDataLoaded(true);
+
+}
+
+setAuthLoading(false);
+
+});
+
+
+
+return () => subscription.unsubscribe();
+
+}, [loadFromSupabase]);
+
+
+
+const signInWithGoogle = async () => {
+
+if (!supabase) {
+
+const msg =
+
+"Supabase keys missing in .env.local. Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY and restart npm run dev.";
+
+setLastError(msg);
+
+alert(msg);
+
+return;
+
+}
+
+setSyncStatus("syncing");
+
+const { data, error } = await supabase.auth.signInWithOAuth({
+
+provider: "google",
+
+options: {
+
+redirectTo: `${window.location.origin}/`,
+
+},
+
+});
+
+if (error) {
+
+setSyncStatus("error");
+
+setLastError(error.message);
+
+alert(`Sign-in error: ${error.message}`);
+
+} else if (data?.url) {
+
+window.location.href = data.url;
+
+}
+
+};
+
+
+
+const signInWithPassword = async (
+
+emailInput: string,
+
+passwordInput: string,
+
+): Promise<{ error?: string }> => {
+
+if (!supabase) {
+
+return { error: "Supabase is not configured." };
+
+}
+
+const cleanEmail = emailInput.trim().toLowerCase();
+
+if (!cleanEmail || !passwordInput) {
+
+return { error: "Enter both your email and password." };
+
+}
+
+setSyncStatus("syncing");
+
+const { error } = await supabase.auth.signInWithPassword({
+
+email: cleanEmail,
+
+password: passwordInput,
+
+});
+
+if (error) {
+
+setSyncStatus("signed_out");
+
+return { error: error.message };
+
+}
+
+return {};
+
+};
+
+
+
+const signInWithSyncId = async (
+
+syncIdInput: string,
+
+pinOrPassword: string,
+
+): Promise<{ error?: string }> => {
+
+if (!supabase) {
+
+return { error: "Supabase is not configured." };
+
+}
+
+const cleanSyncId = syncIdInput.trim().toUpperCase();
+
+if (!cleanSyncId || !pinOrPassword) {
+
+return { error: "Enter your Atlas Sync ID and PIN / Password." };
+
+}
+
+setSyncStatus("syncing");
+
+
+
+const { data: resolvedEmail, error: rpcError } = await supabase.rpc(
+
+"resolve_sync_id_email",
+
+{ p_sync_id: cleanSyncId },
+
+);
+
+
+
+if (rpcError) {
+
+setSyncStatus("signed_out");
+
+return {
+
+error:
+
+"Sync ID lookup is not enabled in Supabase yet. Run the resolve_sync_id_email SQL function first.",
+
+};
+
+}
+
+
+
+if (!resolvedEmail || typeof resolvedEmail !== "string") {
+
+setSyncStatus("signed_out");
+
+return { error: `No Atlas account found for Sync ID "${cleanSyncId}".` };
+
+}
+
+
+
+const { error: signInErr } = await supabase.auth.signInWithPassword({
+
+email: resolvedEmail,
+
+password: pinOrPassword,
+
+});
+
+
+
+if (signInErr) {
+
+setSyncStatus("signed_out");
+
+return { error: signInErr.message };
+
+}
+
+return {};
+
+};
+
+
+
+const signInWithPasskey = async (): Promise<{ error?: string }> => {
+
+if (!supabase) {
+
+return { error: "Supabase is not configured." };
+
+}
+
+const authAny = supabase.auth as any;
+
+if (typeof authAny.signInWithPasskey !== "function") {
+
+return {
+
+error: "Passkey authentication is unavailable in this browser.",
+
+};
+
+}
+
+setSyncStatus("syncing");
+
+const { error } = await authAny.signInWithPasskey();
+
+if (error) {
+
+setSyncStatus("signed_out");
+
+return { error: error.message };
+
+}
+
+return {};
+
+};
+
+
+
+const updateAccountPassword = async (
+
+newPassword: string,
+
+): Promise<{ error?: string }> => {
+
+if (!supabase || !user) {
+
+return { error: "Sign in first to set a password or PIN." };
+
+}
+
+if (newPassword.length < 6) {
+
+return { error: "Password / PIN must be at least 6 characters." };
+
+}
+
+const { error } = await supabase.auth.updateUser({
+
+password: newPassword,
+
+});
+
+if (error) {
+
+return { error: error.message };
+
+}
+
+return {};
+
+};
+
+
+
+const registerPasskey = async (): Promise<{ error?: string }> => {
+
+if (!supabase || !user) {
+
+return { error: "Sign in first to register a passkey." };
+
+}
+
+const authAny = supabase.auth as any;
+
+if (typeof authAny.registerPasskey !== "function") {
+
+return {
+
+error: "Passkey registration is unavailable in this browser.",
+
+};
+
+}
+
+const { error } = await authAny.registerPasskey({
+
+friendlyName: `${owner.fullName || "Atlas"} (${navigator.platform || "Device"})`,
+
+});
+
+if (error) {
+
+return { error: error.message };
+
+}
+
+return {};
+
+};
+
+
+
+const signOut = async () => {
+
+try {
+
+if (supabase) {
+
+await supabase.auth.signOut({ scope: "local" });
+
+}
+
+} catch (err) {
+
+console.error("Sign out error:", err);
+
+} finally {
+
+localStorage.removeItem("atlas_vehicles");
+
+localStorage.removeItem("atlas_logs");
+
+localStorage.removeItem("atlas_owner");
+
+Object.keys(localStorage).forEach((key) => {
+
+if (key.startsWith("sb-")) localStorage.removeItem(key);
+
+});
+
+
+
+setUser(null);
+
+setVehicles([]);
+
+setLogs([]);
+
+setActiveVehicleId("");
+
+setOwner(EMPTY_OWNER);
+
+setRawGarageBlob({});
+
+setLastError(null);
+
+setSyncStatus("signed_out");
+
+router.replace("/");
+
+}
+
+};
+
+
+
+const toggleTheme = () => {
+
+const next = theme === "light" ? "dark" : "light";
+
+setTheme(next);
+
+localStorage.setItem("atlas_theme", next);
+
+document.documentElement.classList.toggle("dark", next === "dark");
+
+};
+
+
+
+const addLog = async (entry: Omit<LogEntry, "id">) => {
+
+const nowIso = new Date().toISOString();
+
+const newLog: LogEntry = {
+
+...entry,
+
+is_full_tank:
+
+entry.type === "fuel" ? entry.is_full_tank !== false : undefined,
+
+created_at: entry.created_at || nowIso,
+
+id: "log-" + Date.now(),
+
+};
+
+
+
+const updatedLogs = recalculateAllFuelMileages([newLog, ...logs], vehicles);
+
+setLogs(updatedLogs);
+
+localStorage.setItem("atlas_logs", JSON.stringify(updatedLogs));
+
+
+
+const isOilEntry =
+
+entry.type === "service" &&
+
+/oil/i.test(`${entry.category} ${entry.notes || ""}`);
+
+
+
+let updatedVehicles = vehicles;
+
+if (entry.type === "wash" || entry.type === "service") {
+
+updatedVehicles = vehicles.map((v) => {
+
+if (v.id !== entry.vehicle_id) return v;
+
+return {
+
+...v,
+
+...(entry.type === "wash" ? { last_wash_date: entry.date } : {}),
+
+...(entry.type === "service"
+
+? {
+
+last_service_date: entry.date,
+
+...(entry.odo_reading
+
+? { last_service_odo: entry.odo_reading }
+
+: {}),
+
+...(isOilEntry
+
+? {
+
+last_oil_date: entry.date,
+
+...(entry.odo_reading
+
+? { last_oil_odo: entry.odo_reading }
+
+: {}),
+
+}
+
+: {}),
+
+}
+
+: {}),
+
+};
+
+});
+
+setVehicles(updatedVehicles);
+
+localStorage.setItem("atlas_vehicles", JSON.stringify(updatedVehicles));
+
+}
+
+
+
+await pushToSupabase(
+
+user,
+
+updatedVehicles,
+
+updatedLogs,
+
+owner,
+
+rawGarageBlob,
+
+);
+
+};
+
+
+
+const updateLog = async (id: string, updates: Partial<LogEntry>) => {
+
+const rawUpdated = logs.map((l) =>
+
+l.id === id ? { ...l, ...updates } : l,
+
+);
+
+const updatedLogs = recalculateAllFuelMileages(rawUpdated, vehicles);
+
+setLogs(updatedLogs);
+
+localStorage.setItem("atlas_logs", JSON.stringify(updatedLogs));
+
+await pushToSupabase(user, vehicles, updatedLogs, owner, rawGarageBlob);
+
+};
+
+
+
+const deleteLog = async (id: string) => {
+
+const updatedLogs = recalculateAllFuelMileages(
+
+logs.filter((l) => l.id !== id),
+
+vehicles,
+
+);
+
+setLogs(updatedLogs);
+
+localStorage.setItem("atlas_logs", JSON.stringify(updatedLogs));
+
+await pushToSupabase(user, vehicles, updatedLogs, owner, rawGarageBlob);
+
+};
+
+
+
+const addVehicle = async (v: Omit<Vehicle, "id">): Promise<Vehicle> => {
+
+const id = "veh-" + Date.now();
+
+const resolvedAvatar = normalizeAvatarKey(v.avatar, id);
+
+saveVehicleAvatar(id, resolvedAvatar);
+
+
+
+const newVehicle: Vehicle = {
+
+...v,
+
+id,
+
+avatar: resolvedAvatar,
+
+oil_interval_months: v.oil_interval_months ?? 6,
+
+oil_interval_km: v.oil_interval_km ?? 5000,
+
+last_oil_date: v.last_oil_date || v.last_service_date,
+
+last_oil_odo: v.last_oil_odo ?? v.last_service_odo,
+
+};
+
+const updated = [...vehicles, newVehicle];
+
+setVehicles(updated);
+
+setActiveVehicleId(newVehicle.id);
+
+localStorage.setItem("atlas_vehicles", JSON.stringify(updated));
+
+await pushToSupabase(user, updated, logs, owner, rawGarageBlob);
+
+return newVehicle;
+
+};
+
+
+
+const updateVehicle = (id: string, updates: Partial<Vehicle>) => {
+
+const updated = vehicles.map((v) => {
+
+if (v.id !== id) return v;
+
+const nextAvatar = updates.avatar
+
+? normalizeAvatarKey(updates.avatar, id)
+
+: normalizeAvatarKey(v.avatar, id);
+
+if (updates.avatar) {
+
+saveVehicleAvatar(id, nextAvatar);
+
+}
+
+return {
+
+...v,
+
+...updates,
+
+avatar: nextAvatar,
+
+};
+
+});
+
+const recalculatedLogs = recalculateAllFuelMileages(logs, updated);
+
+setVehicles(updated);
+
+setLogs(recalculatedLogs);
+
+localStorage.setItem("atlas_vehicles", JSON.stringify(updated));
+
+localStorage.setItem("atlas_logs", JSON.stringify(recalculatedLogs));
+
+pushToSupabase(user, updated, recalculatedLogs, owner, rawGarageBlob);
+
+};
+
+
+
+const deleteVehicle = (id: string) => {
+
+const updatedVehicles = vehicles.filter((v) => v.id !== id);
+
+const updatedLogs = logs.filter((l) => l.vehicle_id !== id);
+
+setVehicles(updatedVehicles);
+
+setLogs(updatedLogs);
+
+localStorage.setItem("atlas_vehicles", JSON.stringify(updatedVehicles));
+
+localStorage.setItem("atlas_logs", JSON.stringify(updatedLogs));
+
+if (activeVehicleId === id) {
+
+setActiveVehicleId(updatedVehicles[0]?.id || "");
+
+}
+
+pushToSupabase(user, updatedVehicles, updatedLogs, owner, rawGarageBlob);
+
+};
+
+
+
+const clearAllData = () => {
+
+setVehicles([]);
+
+setLogs([]);
+
+setActiveVehicleId("");
+
+localStorage.setItem("atlas_vehicles", JSON.stringify([]));
+
+localStorage.setItem("atlas_logs", JSON.stringify([]));
+
+pushToSupabase(user, [], [], owner, rawGarageBlob);
+
+};
+
+
+
+const updateOwner = (updates: Partial<OwnerProfile>) => {
+
+const next = { ...owner, ...updates };
+
+setOwner(next);
+
+localStorage.setItem("atlas_owner", JSON.stringify(next));
+
+pushToSupabase(user, vehicles, logs, next, rawGarageBlob);
+
+};
+
+
+
+const deleteAccount = async () => {
+
+await pushToSupabase(user, [], [], EMPTY_OWNER, {});
+
+await signOut();
+
+};
+
+
+
+const activeVehicle =
+
+vehicles.find((v) => v.id === activeVehicleId) || vehicles[0] || null;
+
+
+
+return (
+
+<AppContext.Provider
+
+value={{
+
+theme,
+
+toggleTheme,
+
+user,
+
+authLoading,
+
+initialDataLoaded,
+
+syncStatus,
+
+lastError,
+
+signInWithGoogle,
+
+signInWithPassword,
+
+signInWithSyncId,
+
+signInWithPasskey,
+
+updateAccountPassword,
+
+registerPasskey,
+
+signOut,
+
+vehicles,
+
+activeVehicle,
+
+setActiveVehicleId,
+
+logs,
+
+addLog,
+
+updateLog,
+
+deleteLog,
+
+addVehicle,
+
+updateVehicle,
+
+deleteVehicle,
+
+clearAllData,
+
+owner,
+
+updateOwner,
+
+deleteAccount,
+
+isDemoMode,
+
+}}
+
+>
+
+{children}
+
+</AppContext.Provider>
+
+);
+
+}
+
+
+
 export function useApp() {
-  const ctx = useContext(AppContext);
-  if (!ctx) throw new Error("useApp must be used inside AppProvider");
-  return ctx;
+
+const ctx = useContext(AppContext);
+
+if (!ctx) throw new Error("useApp must be used inside AppProvider");
+
+return ctx;
+
 }

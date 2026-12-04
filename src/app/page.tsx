@@ -316,6 +316,7 @@ function ClusterDial({
   subLabel,
   needleColor,
   enhancedTheme,
+  isDark,
   telltales = [],
 }: {
   uid: string;
@@ -327,6 +328,7 @@ function ClusterDial({
   subLabel: string;
   needleColor: string;
   enhancedTheme: boolean;
+  isDark: boolean;
   telltales?: TelltaleIndicator[];
 }) {
   const dialCx = 110;
@@ -345,7 +347,8 @@ function ClusterDial({
   const innerArcR = 49;
 
   const neonRed = "#ef4444";
-  const activeColor = enhancedTheme ? neonRed : needleColor;
+  const tickActiveColor = enhancedTheme ? neonRed : needleColor;
+  const innerArcStroke = isDark ? "#ffffff" : "#025cbc";
 
   const trackArcPath = describeArc(
     dialCx,
@@ -355,15 +358,7 @@ function ClusterDial({
     endAngle,
   );
   const activeArcPath =
-    ratio > 0.005
-      ? describeArc(
-          dialCx,
-          dialCy,
-          innerArcR,
-          startAngle,
-          Math.max(startAngle + 1, needleAngle),
-        )
-      : "";
+    ratio > 0.005 ? describeArc(dialCx, dialCy, innerArcR, startAngle, needleAngle) : "";
 
   const tipPt = polarToCartesian(dialCx, dialCy, outerTickR, needleAngle);
   const baseLeftPt = polarToCartesian(dialCx, dialCy, 2.4, needleAngle - 90);
@@ -375,7 +370,7 @@ function ClusterDial({
   const coreEnd = polarToCartesian(dialCx, dialCy, outerTickR - 4, needleAngle);
 
   return (
-    <div className="relative flex-1 min-w-0 max-w-[196px] h-40 sm:h-44 flex items-center justify-center">
+    <div className="relative flex-1 min-w-0 max-w-[196px] h-40 sm:h-44 flex items-center justify-center my-auto">
       <svg viewBox="0 0 220 156" className="w-full h-full overflow-visible">
         <defs>
           <filter
@@ -420,7 +415,7 @@ function ClusterDial({
               y1={pInner.y}
               x2={pOuter.x}
               y2={pOuter.y}
-              stroke={isLit ? activeColor : "currentColor"}
+              stroke={isLit ? tickActiveColor : "currentColor"}
               strokeOpacity={isLit ? 0.96 : isMajor ? 0.48 : 0.24}
               strokeWidth={isMajor ? 2.2 : 1.2}
               strokeLinecap="round"
@@ -452,7 +447,7 @@ function ClusterDial({
           d={trackArcPath}
           fill="none"
           stroke="currentColor"
-          strokeOpacity="0.14"
+          strokeOpacity="0.16"
           strokeWidth="3.5"
           strokeLinecap="round"
         />
@@ -461,20 +456,23 @@ function ClusterDial({
           <path
             d={activeArcPath}
             fill="none"
-            stroke={activeColor}
-            strokeWidth="4"
-            strokeLinecap="round"
-            filter={enhancedTheme ? `url(#neonGlow-${uid})` : undefined}
+            stroke={innerArcStroke}
+            strokeOpacity={isDark ? 0.92 : 0.85}
+            strokeWidth="3.5"
+            strokeLinecap="butt"
+            filter={
+              isDark && enhancedTheme ? `url(#neonGlow-${uid})` : undefined
+            }
           />
         )}
 
         <text
           x={dialCx}
-          y={dialCy + 11}
+          y={dialCy + 11.5}
           textAnchor="middle"
           dominantBaseline="central"
-          fontSize="9.5"
-          fontWeight="800"
+          fontSize="11.5"
+          fontWeight="900"
           className="fill-[#025cbc] dark:fill-[#3898ec]"
         >
           {unitLabel}
@@ -501,7 +499,7 @@ function ClusterDial({
         const pt = polarToCartesian(
           dialCx,
           dialCy,
-          item.radius ?? 36,
+          item.radius ?? 26,
           item.angleDeg,
         );
         const leftPct = (pt.x / 220) * 100;
@@ -552,6 +550,7 @@ export default function DashboardPage() {
   const { enhancedTheme } = useDashboardTheme();
   const liveWeather = useLiveWashWeather();
 
+  const [isDark, setIsDark] = useState(true);
   const [clusterLivery, setClusterLivery] =
     useState<ClusterLiveryId>("default");
 
@@ -583,8 +582,9 @@ export default function DashboardPage() {
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
-    const syncLivery = () => {
+    const syncThemeAndLivery = () => {
       try {
+        setIsDark(document.documentElement.classList.contains("dark"));
         const attr = document.documentElement.dataset.f1Team as
           | ClusterLiveryId
           | undefined;
@@ -602,16 +602,16 @@ export default function DashboardPage() {
       }
     };
 
-    syncLivery();
+    syncThemeAndLivery();
 
-    const observer = new MutationObserver(syncLivery);
+    const observer = new MutationObserver(syncThemeAndLivery);
     observer.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ["data-f1-team"],
+      attributeFilter: ["class", "data-f1-team"],
     });
 
     const onStorage = (e: StorageEvent) => {
-      if (e.key === LIVERY_STORAGE_KEY) syncLivery();
+      if (e.key === LIVERY_STORAGE_KEY) syncThemeAndLivery();
     };
     window.addEventListener("storage", onStorage);
 
@@ -827,15 +827,12 @@ export default function DashboardPage() {
     !isServiceOverdue && serviceKmLeft !== null && serviceKmLeft <= 500,
   );
 
-  // Telltale rules:
-  // Wash: amber <= 5d prior, red <= 2d prior or overdue
   const washDaysLeft = maint?.washDaysLeft ?? 99;
   const washRed = Boolean(maint && (maint.isWashDue || washDaysLeft <= 2));
   const washAmber = Boolean(
     !washRed && maint && (washDaysLeft <= 5 || PREVIEW_CLUSTER_TELLTALES),
   );
 
-  // Service: red when due/overdue, amber within 500 km or 15 days
   const serviceRed = Boolean(maint && isServiceOverdue);
   const serviceAmber = Boolean(
     !serviceRed &&
@@ -845,14 +842,12 @@ export default function DashboardPage() {
         PREVIEW_CLUSTER_TELLTALES),
   );
 
-  // PUCC: red <= 5d left or expired, amber <= 15d left
   const pucDays = pucCountdown?.diffDays ?? 999;
   const pucRed = Boolean(pucCountdown && pucDays <= 5);
   const pucAmber = Boolean(
     !pucRed && pucCountdown && (pucDays <= 15 || PREVIEW_CLUSTER_TELLTALES),
   );
 
-  // Insurance: red <= 7d left or expired, amber <= 30d left
   const insDays = insuranceCountdown?.diffDays ?? 999;
   const insRed = Boolean(insuranceCountdown && insDays <= 7);
   const insAmber = Boolean(
@@ -861,7 +856,6 @@ export default function DashboardPage() {
       (insDays <= 30 || PREVIEW_CLUSTER_TELLTALES),
   );
 
-  // Left gauge: Wash
   const leftGaugeTelltales: TelltaleIndicator[] =
     washRed || washAmber
       ? [
@@ -871,12 +865,11 @@ export default function DashboardPage() {
             severity: washRed ? "red" : "amber",
             icon: Droplets,
             angleDeg: -68,
-            radius: 35,
+            radius: 34,
           },
         ]
       : [];
 
-  // Center stack top: Service
   const centerTopTelltale: TelltaleIndicator | null =
     serviceRed || serviceAmber
       ? {
@@ -888,7 +881,6 @@ export default function DashboardPage() {
         }
       : null;
 
-  // Right gauge: PUCC (lower-left mark) and Insurance (upper-right mark)
   const rightGaugeTelltales: TelltaleIndicator[] = useMemo(() => {
     const list: TelltaleIndicator[] = [];
     if (pucRed || pucAmber) {
@@ -897,8 +889,8 @@ export default function DashboardPage() {
         label: pucRed ? "PUCC urgent (<=5d)" : "PUCC due (<=15d)",
         severity: pucRed ? "red" : "amber",
         icon: AlertTriangle,
-        angleDeg: -72,
-        radius: 36,
+        angleDeg: -68,
+        radius: 26,
       });
     }
     if (insRed || insAmber) {
@@ -908,7 +900,7 @@ export default function DashboardPage() {
         severity: insRed ? "red" : "amber",
         icon: ShieldAlert,
         angleDeg: 44,
-        radius: 36,
+        radius: 35,
       });
     }
     return list;
@@ -1340,10 +1332,10 @@ export default function DashboardPage() {
 
         {/* 2. Dual Cluster Dials + Spent Overview Tile */}
         <div className="funky-card p-5 sm:p-6 relative overflow-hidden max-w-full">
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-stretch">
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
             <Link
               href={user ? "/logs?filter=fuel" : "/"}
-              className="sm:col-span-6 flex items-center justify-center gap-0 px-1.5 py-2.5 sm:px-2.5 sm:py-3 rounded-2xl bg-[var(--accent-secondary)] border border-[var(--border-color)] hover:brightness-105 transition-all min-w-0"
+              className="sm:col-span-6 my-auto flex items-center justify-center gap-0 px-1.5 py-2.5 sm:px-2.5 sm:py-3 rounded-2xl bg-[var(--accent-secondary)] border border-[var(--border-color)] hover:brightness-105 transition-all min-w-0"
             >
               <ClusterDial
                 uid="avg"
@@ -1355,11 +1347,12 @@ export default function DashboardPage() {
                 subLabel="Avg Mil"
                 needleColor={needleColor}
                 enhancedTheme={enhancedTheme}
+                isDark={isDark}
                 telltales={leftGaugeTelltales}
               />
 
-              {/* Center stack with Service telltale at top */}
-              <div className="flex flex-col items-center justify-center text-center gap-0.5 px-0.5 shrink-0 tabular-nums -mx-1.5 z-10">
+              {/* Vertically centered middle stack */}
+              <div className="flex flex-col items-center justify-center text-center gap-0.5 px-0.5 my-auto shrink-0 tabular-nums -mx-1.5 z-10">
                 {centerTopTelltale && (
                   <div
                     title={centerTopTelltale.label}
@@ -1416,13 +1409,14 @@ export default function DashboardPage() {
                 subLabel="Tank Range"
                 needleColor={needleColor}
                 enhancedTheme={enhancedTheme}
+                isDark={isDark}
                 telltales={rightGaugeTelltales}
               />
             </Link>
 
             <Link
               href={user ? "/logs?filter=all" : "/"}
-              className="sm:col-span-6 flex flex-col justify-between gap-3 p-4 rounded-2xl bg-[var(--accent-secondary)] border border-[var(--border-color)] hover:brightness-105 transition-all min-w-0"
+              className="sm:col-span-6 my-auto flex flex-col justify-between gap-3 p-4 rounded-2xl bg-[var(--accent-secondary)] border border-[var(--border-color)] hover:brightness-105 transition-all min-w-0"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
