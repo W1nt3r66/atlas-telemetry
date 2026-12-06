@@ -1,42 +1,7 @@
 import { NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
 
-export async function POST(req: Request) {
-  try {
-    const body = await req.json();
-    const imageBase64 = String(body?.imageBase64 || "");
-    const mimeType = String(body?.mimeType || "image/jpeg");
-
-    const apiKey =
-      process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY;
-
-    if (!apiKey || !imageBase64) {
-      return NextResponse.json(
-        { error: "Vision API key not configured", source: "ocr_fallback" },
-        { status: 503 },
-      );
-    }
-
-    const cleanBase64 = imageBase64.includes(",")
-      ? imageBase64.split(",")[1]
-      : imageBase64;
-
-    const ai = new GoogleGenAI({ apiKey });
-
-    const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
-      contents: [
-        {
-          role: "user",
-          parts: [
-            {
-              inlineData: {
-                mimeType,
-                data: cleanBase64,
-              },
-            },
-            {
-              text: `Extract vehicle/fuel/expense fields from this photo (either a fuel/service/expense receipt or a car/bike dashboard/odometer cluster).
+const PROMPT_TEXT = `Extract vehicle/fuel/expense fields from this photo (either a fuel/service/expense receipt or a car/bike dashboard/odometer cluster).
 Return ONLY valid JSON with these exact keys (use null if not clearly visible):
 {
   "amount": number | null,
@@ -50,19 +15,88 @@ Rules:
 - "fuel_liters": fuel volume in liters as a number (e.g. for "Volume(Ltr.): 4.08" -> 4.08).
 - "odo_reading": total odometer reading in km as an integer (e.g. for "11022 km" -> 11022). Do NOT use clock time (like 20:21) or speedometer/RPM.
 - "date": convert DD-MM-YYYY or DD-MM-YY (like 06-12-2026) to YYYY-MM-DD (2026-12-06).
-- "notes": clean station/merchant name + product/item if available (e.g. "BP Rajarhat • SPEED"), no stray quotes or OCR noise, max 60 chars.`,
+- "notes": clean station/merchant name + product/item if available (e.g. "BP Rajarhat • SPEED"), no stray quotes or OCR noise, max 60 chars.`;
+
+export async function POST(req: Request) {
+  try {
+    const body = await req.json();
+    const imageBase64 = String(body?.imageBase64 || "");
+    const mimeType = String(body?.mimeType || "image/jpeg");
+
+    const apiKey = (
+      process.env.GEMINI_API_KEY ||
+      process.env.NEXT_PUBLIC_GEMINI_API_KEY ||
+      ""
+    ).trim();
+
+    if (!apiKey) {
+      return NextResponse.json(
+        { error: "GEMINI_API_KEY is missing on server", source: "ocr_fallback" },
+        { status: 503 },
+      );
+    }
+
+    if (!imageBase64) {
+      return NextResponse.json(
+        { error: "No image payload received", source: "ocr_fallback" },
+        { status: 400 },
+      );
+    }
+
+    const cleanBase64 = imageBase64.includes(",")
+      ? imageBase64.split(",")[1]
+      : imageBase64;
+
+    const ai = new GoogleGenAI({ apiKey });
+    const modelsToTry = ["gemini-2.5-flash", "gemini-2.0-flash"];
+
+    let rawText = "";
+    let lastModelError = "Vision model failed";
+
+    for (const modelName of modelsToTry) {
+      try {
+        const response = await ai.models.generateContent({
+          model: modelName,
+          contents: [
+            {
+              role: "user",
+              parts: [
+                {
+                  inlineData: {
+                    mimeType,
+                    data: cleanBase64,
+                  },
+                },
+                { text: PROMPT_TEXT },
+              ],
             },
           ],
-        },
-      ],
-      config: {
-        responseMimeType: "application/json",
-        temperature: 0.1,
-      },
-    });
+          config: {
+            responseMimeType: "application/json",
+            temperature: 0.1,
+          },
+        });
+        rawText = response.text || "";
+        if (rawText) break;
+      } catch (err) {
+        lastModelError =
+          err instanceof Error ? err.message : String(err);
+      }
+    }
 
-    const rawText = response.text || "{}";
-    const parsed = JSON.parse(rawText);
+    if (!rawText) {
+      return NextResponse.json(
+        { error: lastModelError, source: "ocr_fallback" },
+        { status: 502 },
+      );
+    }
+
+    const cleanedJson = rawText
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/```\s*$/i, "")
+      .trim();
+
+    const parsed = JSON.parse(cleanedJson);
 
     return NextResponse.json({
       source: "gemini",
