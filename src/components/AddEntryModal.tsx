@@ -52,7 +52,7 @@ async function prepareImageForOcr(file: File): Promise<string> {
     const img = new Image();
     img.onload = () => {
       try {
-        const maxDim = 1200;
+        const maxDim = 1400;
         let { width, height } = img;
         if (!width || !height) {
           resolve(rawDataUrl);
@@ -75,8 +75,9 @@ async function prepareImageForOcr(file: File): Promise<string> {
           resolve(rawDataUrl);
           return;
         }
+        ctx.filter = "contrast(1.35) brightness(1.05)";
         ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL("image/jpeg", 0.85));
+        resolve(canvas.toDataURL("image/jpeg", 0.88));
       } catch {
         resolve(rawDataUrl);
       }
@@ -91,16 +92,20 @@ function parseOcrText(text: string) {
 
   const amountMatch =
     clean.match(
-      /(?:₹|rs\.?|inr|total|amount)\s*[:\-]?\s*(\d[\d,]*(?:\.\d{1,2})?)/i,
-    ) || clean.match(/\b(\d{2,6}(?:\.\d{1,2})?)\s*(?:inr|rs)\b/i);
+      /(?:fueling\s*amt|total\s*amt|grand\s*total|net\s*amount|total|amount|₹|rs\.?|inr)\s*[:\-]?\s*₹?\s*(\d[\d,]*(?:\.\d{1,2})?)/i,
+    ) || clean.match(/₹\s*(\d[\d,]*(?:\.\d{1,2})?)/i);
   const amount = amountMatch ? Number(amountMatch[1].replace(/,/g, "")) : null;
 
-  const litersMatch = clean.match(
-    /(\d+(?:\.\d{1,2})?)\s*(?:l|ltr|litres?|liters?)\b/i,
-  );
+  const litersMatch =
+    clean.match(
+      /(?:volume\s*\(?l(?:tr|itres?|iters?)?\)?|vol(?:ume)?|qty|quantity|litres?|liters?|ltrs?)\s*[:\-]?\s*(\d+(?:\.\d{1,2})?)/i,
+    ) ||
+    clean.match(/(\d+(?:\.\d{1,2})?)\s*(?:l|ltr|ltrs|litres?|liters?)\b/i);
   const fuel_liters = litersMatch ? Number(litersMatch[1]) : null;
 
-  const odoMatch = clean.match(/\b(\d{3,7})\s*km\b/i);
+  const odoMatch =
+    clean.match(/\b(\d{3,7})\s*km\b/i) ||
+    clean.match(/\b(?:odo|odometer|km)\s*[:\-]?\s*(\d{3,7})\b/i);
   const odo_reading = odoMatch ? Number(odoMatch[1].replace(/,/g, "")) : null;
 
   let date: string | null = null;
@@ -113,20 +118,36 @@ function parseOcrText(text: string) {
       const dd = dmyMatch[1].padStart(2, "0");
       const mm = dmyMatch[2].padStart(2, "0");
       date = `${dmyMatch[3]}-${mm}-${dd}`;
+    } else {
+      const shortDmy = clean.match(/\b(\d{1,2})-(\d{1,2})-(\d{2})\b/);
+      if (shortDmy) {
+        const dd = shortDmy[1].padStart(2, "0");
+        const mm = shortDmy[2].padStart(2, "0");
+        date = `20${shortDmy[3]}-${mm}-${dd}`;
+      }
     }
   }
 
-  const firstLine = text
+  const lines = text
     .split("\n")
     .map((l) => l.trim())
-    .find((l) => l.length >= 3);
+    .filter((l) => l.length >= 3);
+  const stationLine = lines.find((l) => /\b(bp|bharat|hp|iocl|indian\s*oil|shell|reliance|nayara|jio)\b/i.test(l));
+  const productMatch = clean.match(/\bproduct\s*[:\-]?\s*([a-z0-9]+)/i);
+  const notes = stationLine
+    ? productMatch
+      ? `${stationLine.slice(0, 42)} • ${productMatch[1]}`
+      : stationLine.slice(0, 60)
+    : lines[0]
+      ? lines[0].slice(0, 60)
+      : null;
 
   return {
     amount: amount && amount > 0 ? amount : null,
     fuel_liters: fuel_liters && fuel_liters > 0 ? fuel_liters : null,
     odo_reading: odo_reading && odo_reading > 0 ? odo_reading : null,
     date,
-    notes: firstLine ? firstLine.slice(0, 60) : null,
+    notes,
   };
 }
 
@@ -219,6 +240,39 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
   const isOdoLowerThanLast =
     numericOdo !== null && latestOdo > 0 && numericOdo < latestOdo;
 
+  const applyParsedFields = (parsed: {
+    amount?: number | null;
+    fuel_liters?: number | null;
+    odo_reading?: number | null;
+    date?: string | null;
+    notes?: string | null;
+  }) => {
+    let detectedAny = false;
+
+    if (typeof parsed.amount === "number" && parsed.amount > 0) {
+      setAmount(String(parsed.amount));
+      detectedAny = true;
+    }
+    if (typeof parsed.fuel_liters === "number" && parsed.fuel_liters > 0) {
+      setFuelLiters(String(parsed.fuel_liters));
+      detectedAny = true;
+    }
+    if (typeof parsed.odo_reading === "number" && parsed.odo_reading > 0) {
+      setOdoReading(String(Math.round(parsed.odo_reading)));
+      detectedAny = true;
+    }
+    if (parsed.date) {
+      setDate(parsed.date);
+      detectedAny = true;
+    }
+    if (parsed.notes && !notes.trim()) {
+      setNotes(parsed.notes);
+      detectedAny = true;
+    }
+
+    return detectedAny;
+  };
+
   const handleReceiptScan = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -226,39 +280,45 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
 
     setHasPhotoOrScan(true);
     setScanning(true);
-    setScanStatus("Reading image on device...");
+    setScanStatus("Scanning image...");
 
     let worker: Awaited<ReturnType<typeof createWorker>> | null = null;
     try {
       const preparedImage = await prepareImageForOcr(file);
+
+      // 1. Try Gemini Vision API route first
+      try {
+        const visionRes = await fetch("/api/scan-receipt", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            imageBase64: preparedImage,
+            mimeType: "image/jpeg",
+          }),
+        });
+
+        if (visionRes.ok) {
+          const visionData = await visionRes.json();
+          const detectedAny = applyParsedFields(visionData);
+          setScanStatus(
+            detectedAny
+              ? "Extracted from image — please double-check fields."
+              : "Couldn't read numbers clearly — try a closer crop or enter manually.",
+          );
+          return;
+        }
+      } catch {
+        // Fall back to on-device OCR
+      }
+
+      // 2. Fallback to on-device Tesseract OCR
       worker = await createWorker("eng");
       const {
         data: { text },
       } = await worker.recognize(preparedImage);
 
       const parsed = parseOcrText(text || "");
-      let detectedAny = false;
-
-      if (parsed.amount !== null) {
-        setAmount(String(parsed.amount));
-        detectedAny = true;
-      }
-      if (parsed.fuel_liters !== null) {
-        setFuelLiters(String(parsed.fuel_liters));
-        detectedAny = true;
-      }
-      if (parsed.odo_reading !== null) {
-        setOdoReading(String(parsed.odo_reading));
-        detectedAny = true;
-      }
-      if (parsed.date) {
-        setDate(parsed.date);
-        detectedAny = true;
-      }
-      if (parsed.notes && !notes.trim()) {
-        setNotes(parsed.notes);
-        detectedAny = true;
-      }
+      const detectedAny = applyParsedFields(parsed);
 
       setScanStatus(
         detectedAny
@@ -266,7 +326,7 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
           : "Couldn't read numbers clearly — try a closer crop or enter manually.",
       );
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "OCR failed";
+      const msg = err instanceof Error ? err.message : "Scan failed";
       setScanStatus(`Scan failed: ${msg}`);
     } finally {
       if (worker) {

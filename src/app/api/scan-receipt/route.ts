@@ -1,293 +1,87 @@
 import { NextResponse } from "next/server";
+import { GoogleGenAI } from "@google/genai";
 
+export async function POST(req: Request) {
+  try {
+    const body = await req.json();
+    const imageBase64 = String(body?.imageBase64 || "");
+    const mimeType = String(body?.mimeType || "image/jpeg");
 
+    const apiKey =
+      process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY;
 
-export interface PlaceSuggestion {
+    if (!apiKey || !imageBase64) {
+      return NextResponse.json(
+        { error: "Vision API key not configured" },
+        { status: 503 },
+      );
+    }
 
-id: string;
+    const cleanBase64 = imageBase64.includes(",")
+      ? imageBase64.split(",")[1]
+      : imageBase64;
 
-title: string;
+    const ai = new GoogleGenAI({ apiKey });
 
-subtitle: string;
-
-fullLabel: string;
-
-lat: number;
-
-lon: number;
-
-}
-
-
-
-export async function GET(req: Request) {
-
-const { searchParams } = new URL(req.url);
-
-const q = (searchParams.get("q") || "").trim();
-
-const lat = searchParams.get("lat");
-
-const lon = searchParams.get("lon");
-
-
-
-// Reverse geocode via BigDataCloud (free, zero-key, instant from Vercel)
-
-if (lat && lon) {
-
-try {
-
-const revUrl = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(
-
-lat,
-
-)}&longitude=${encodeURIComponent(lon)}&localityLanguage=en`;
-
-const revRes = await fetch(revUrl);
-
-const revData = await revRes.json();
-
-const title =
-
-revData?.locality || revData?.city || "Current GPS Location";
-
-const subtitle = [
-
-revData?.city && revData.city !== title ? revData.city : null,
-
-revData?.principalSubdivision,
-
-revData?.countryName,
-
-]
-
-.filter(Boolean)
-
-.join(", ");
-
-
-
-return NextResponse.json({
-
-results: [
-
+    const response = await ai.models.generateContent({
+      model: "gemini-2.5-flash",
+      contents: [
+        {
+          role: "user",
+          parts: [
+            {
+              inlineData: {
+                mimeType,
+                data: cleanBase64,
+              },
+            },
+            {
+              text: `Extract vehicle/fuel/expense fields from this photo (either a fuel/service/expense receipt or a car/bike dashboard/odometer cluster).
+Return ONLY valid JSON with these exact keys (use null if not clearly visible):
 {
-
-id: `gps-${lat}-${lon}`,
-
-title,
-
-subtitle,
-
-fullLabel: subtitle ? `${title}, ${subtitle}` : title,
-
-lat: Number(lat),
-
-lon: Number(lon),
-
-},
-
-],
-
-});
-
-} catch {
-
-return NextResponse.json({ results: [] });
-
+  "amount": number | null,
+  "fuel_liters": number | null,
+  "odo_reading": number | null,
+  "date": "YYYY-MM-DD" | null,
+  "notes": string | null
 }
-
-}
-
-
-
-if (q.length < 2) {
-
-return NextResponse.json({ results: [] });
-
-}
-
-
-
-const results: PlaceSuggestion[] = [];
-
-const seen = new Set<string>();
-
-
-
-// 1. ArcGIS World Geocoder (handles exact schools, landmarks, highways & cities in India)
-
-try {
-
-const arcUrl = `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?SingleLine=${encodeURIComponent(
-
-q,
-
-)}&countryCode=IND&maxLocations=6&outFields=PlaceName,Place_addr,City,Region&f=pjson`;
-
-const arcRes = await fetch(arcUrl);
-
-if (arcRes.ok) {
-
-const arcData = await arcRes.json();
-
-const candidates = Array.isArray(arcData?.candidates)
-
-? arcData.candidates
-
-: [];
-
-
-
-for (const c of candidates) {
-
-const pLon = Number(c?.location?.x);
-
-const pLat = Number(c?.location?.y);
-
-if (!pLat || !pLon) continue;
-
-
-
-const addrStr = String(c?.address || "");
-
-const parts = addrStr
-
-.split(",")
-
-.map((s) => s.trim())
-
-.filter(Boolean);
-
-const title = c?.attributes?.PlaceName || parts[0] || q;
-
-const subtitle =
-
-parts.slice(1).join(", ") ||
-
-[c?.attributes?.City, c?.attributes?.Region, "India"]
-
-.filter(Boolean)
-
-.join(", ");
-
-const fullLabel = subtitle ? `${title}, ${subtitle}` : title;
-
-const key = fullLabel.toLowerCase();
-
-
-
-if (!seen.has(key)) {
-
-seen.add(key);
-
-results.push({
-
-id: `arc-${results.length}-${pLat.toFixed(4)}`,
-
-title,
-
-subtitle,
-
-fullLabel,
-
-lat: pLat,
-
-lon: pLon,
-
-});
-
-}
-
-}
-
-}
-
-} catch {
-
-// Continue to Open-Meteo fallback
-
-}
-
-
-
-// 2. Open-Meteo Geocoding API (fast global CDN for cities/towns)
-
-if (results.length < 4) {
-
-try {
-
-const omUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
-
-q,
-
-)}&count=5&language=en&format=json`;
-
-const omRes = await fetch(omUrl);
-
-if (omRes.ok) {
-
-const omData = await omRes.json();
-
-const items = Array.isArray(omData?.results) ? omData.results : [];
-
-for (const item of items) {
-
-const pLat = Number(item.latitude);
-
-const pLon = Number(item.longitude);
-
-if (!pLat || !pLon) continue;
-
-const title = item.name || q;
-
-const subtitle = [item.admin2, item.admin1, item.country]
-
-.filter(Boolean)
-
-.join(", ");
-
-const fullLabel = subtitle ? `${title}, ${subtitle}` : title;
-
-const key = fullLabel.toLowerCase();
-
-if (!seen.has(key)) {
-
-seen.add(key);
-
-results.push({
-
-id: `om-${item.id || results.length}`,
-
-title,
-
-subtitle,
-
-fullLabel,
-
-lat: pLat,
-
-lon: pLon,
-
-});
-
-}
-
-}
-
-}
-
-} catch {
-
-// Ignore
-
-}
-
-}
-
-
-
-return NextResponse.json({ results: results.slice(0, 6) });
-
+Rules:
+- "amount": total fueling/bill amount in INR as a number (e.g. for "Fueling Amt: ₹500.00" -> 500). Do NOT use rate/liter (e.g. 122.59) or transaction IDs.
+- "fuel_liters": fuel volume in liters as a number (e.g. for "Volume(Ltr.): 4.08" -> 4.08).
+- "odo_reading": total odometer reading in km as an integer (e.g. for "11022 km" -> 11022). Do NOT use clock time (like 20:21) or speedometer/RPM.
+- "date": convert DD-MM-YYYY or DD-MM-YY (like 06-12-2026) to YYYY-MM-DD (2026-12-06).
+- "notes": concise station/merchant name + product/item if available (e.g. "BP Rajarhat • SPEED"), max 60 chars.`,
+            },
+          ],
+        },
+      ],
+      config: {
+        responseMimeType: "application/json",
+        temperature: 0.1,
+      },
+    });
+
+    const rawText = response.text || "{}";
+    const parsed = JSON.parse(rawText);
+
+    return NextResponse.json({
+      amount:
+        typeof parsed.amount === "number" && parsed.amount > 0
+          ? parsed.amount
+          : null,
+      fuel_liters:
+        typeof parsed.fuel_liters === "number" && parsed.fuel_liters > 0
+          ? parsed.fuel_liters
+          : null,
+      odo_reading:
+        typeof parsed.odo_reading === "number" && parsed.odo_reading > 0
+          ? Math.round(parsed.odo_reading)
+          : null,
+      date: typeof parsed.date === "string" ? parsed.date : null,
+      notes: typeof parsed.notes === "string" ? parsed.notes.slice(0, 60) : null,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Vision scan failed";
+    return NextResponse.json({ error: msg }, { status: 500 });
+  }
 }
