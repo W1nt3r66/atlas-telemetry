@@ -87,6 +87,14 @@ async function prepareImageForOcr(file: File): Promise<string> {
   });
 }
 
+function sanitizeNoteText(raw: string): string {
+  return raw
+    .replace(/^["'“”‘’]+|["'“”‘’]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 60);
+}
+
 function parseOcrText(text: string) {
   const clean = text.replace(/\s+/g, " ");
 
@@ -132,14 +140,16 @@ function parseOcrText(text: string) {
     .split("\n")
     .map((l) => l.trim())
     .filter((l) => l.length >= 3);
-  const stationLine = lines.find((l) => /\b(bp|bharat|hp|iocl|indian\s*oil|shell|reliance|nayara|jio)\b/i.test(l));
+  const stationLine = lines.find((l) =>
+    /\b(bp|bharat|hp|iocl|indian\s*oil|shell|reliance|nayara|jio)\b/i.test(l),
+  );
   const productMatch = clean.match(/\bproduct\s*[:\-]?\s*([a-z0-9]+)/i);
   const notes = stationLine
-    ? productMatch
-      ? `${stationLine.slice(0, 42)} • ${productMatch[1]}`
-      : stationLine.slice(0, 60)
+    ? sanitizeNoteText(
+        productMatch ? `${stationLine} • ${productMatch[1]}` : stationLine,
+      )
     : lines[0]
-      ? lines[0].slice(0, 60)
+      ? sanitizeNoteText(lines[0])
       : null;
 
   return {
@@ -147,7 +157,7 @@ function parseOcrText(text: string) {
     fuel_liters: fuel_liters && fuel_liters > 0 ? fuel_liters : null,
     odo_reading: odo_reading && odo_reading > 0 ? odo_reading : null,
     date,
-    notes,
+    notes: notes || null,
   };
 }
 
@@ -266,8 +276,11 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
       detectedAny = true;
     }
     if (parsed.notes && !notes.trim()) {
-      setNotes(parsed.notes);
-      detectedAny = true;
+      const cleanedNotes = sanitizeNoteText(parsed.notes);
+      if (cleanedNotes) {
+        setNotes(cleanedNotes);
+        detectedAny = true;
+      }
     }
 
     return detectedAny;
@@ -302,7 +315,7 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
           const detectedAny = applyParsedFields(visionData);
           setScanStatus(
             detectedAny
-              ? "Extracted from image — please double-check fields."
+              ? "Extracted via AI Vision — please double-check fields."
               : "Couldn't read numbers clearly — try a closer crop or enter manually.",
           );
           return;
@@ -322,7 +335,7 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
 
       setScanStatus(
         detectedAny
-          ? "Extracted from image — please double-check fields."
+          ? "Extracted via on-device OCR — set GEMINI_API_KEY in Vercel for higher accuracy."
           : "Couldn't read numbers clearly — try a closer crop or enter manually.",
       );
     } catch (err) {

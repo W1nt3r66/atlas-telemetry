@@ -12,7 +12,7 @@ export async function POST(req: Request) {
 
     if (!apiKey || !imageBase64) {
       return NextResponse.json(
-        { error: "Vision API key not configured" },
+        { error: "Vision API key not configured", source: "ocr_fallback" },
         { status: 503 },
       );
     }
@@ -50,7 +50,7 @@ Rules:
 - "fuel_liters": fuel volume in liters as a number (e.g. for "Volume(Ltr.): 4.08" -> 4.08).
 - "odo_reading": total odometer reading in km as an integer (e.g. for "11022 km" -> 11022). Do NOT use clock time (like 20:21) or speedometer/RPM.
 - "date": convert DD-MM-YYYY or DD-MM-YY (like 06-12-2026) to YYYY-MM-DD (2026-12-06).
-- "notes": concise station/merchant name + product/item if available (e.g. "BP Rajarhat • SPEED"), max 60 chars.`,
+- "notes": clean station/merchant name + product/item if available (e.g. "BP Rajarhat • SPEED"), no stray quotes or OCR noise, max 60 chars.`,
             },
           ],
         },
@@ -65,6 +65,7 @@ Rules:
     const parsed = JSON.parse(rawText);
 
     return NextResponse.json({
+      source: "gemini",
       amount:
         typeof parsed.amount === "number" && parsed.amount > 0
           ? parsed.amount
@@ -82,6 +83,9 @@ Rules:
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Vision scan failed";
-    return NextResponse.json({ error: msg }, { status: 500 });
+    return NextResponse.json(
+      { error: msg, source: "ocr_fallback" },
+      { status: 500 },
+    );
   }
 }
