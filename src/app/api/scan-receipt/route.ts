@@ -48,10 +48,10 @@ export async function POST(req: Request) {
       : imageBase64;
 
     const ai = new GoogleGenAI({ apiKey });
-    const modelsToTry = ["gemini-2.5-flash", "gemini-2.0-flash"];
+    const modelsToTry = ["gemini-2.5-flash", "gemini-2.5-flash-lite"];
 
     let rawText = "";
-    let lastModelError = "Vision model failed";
+    let primaryError = "";
 
     for (const modelName of modelsToTry) {
       try {
@@ -79,14 +79,15 @@ export async function POST(req: Request) {
         rawText = response.text || "";
         if (rawText) break;
       } catch (err) {
-        lastModelError =
-          err instanceof Error ? err.message : String(err);
+        if (!primaryError) {
+          primaryError = `${modelName}: ${err instanceof Error ? err.message : String(err)}`;
+        }
       }
     }
 
     if (!rawText) {
       return NextResponse.json(
-        { error: lastModelError, source: "ocr_fallback" },
+        { error: primaryError || "Vision model failed", source: "ocr_fallback" },
         { status: 502 },
       );
     }
