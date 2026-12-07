@@ -171,7 +171,7 @@ function sanitizePositiveNumber(raw: string): string {
 
 export default function AddEntryModal({ isOpen, onClose }: Props) {
   const { activeVehicle, logs, addLog } = useApp();
-  const { enhancedTheme } = useDashboardTheme();
+  useDashboardTheme();
   const [entryType, setEntryType] = useState<
     "fuel" | "expense" | "service" | "wash"
   >("fuel");
@@ -204,11 +204,6 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
     if (galleryInputRef.current) galleryInputRef.current.value = "";
     clearPersistedEntryDraft();
   }, []);
-
-  useEffect(() => {
-    clearPersistedEntryDraft();
-    resetAllFields();
-  }, [resetAllFields]);
 
   useEffect(() => {
     clearPersistedEntryDraft();
@@ -275,7 +270,7 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
       setDate(parsed.date);
       detectedAny = true;
     }
-    if (parsed.notes && !notes.trim()) {
+    if (parsed.notes) {
       const cleanedNotes = sanitizeNoteText(parsed.notes);
       if (cleanedNotes) {
         setNotes(cleanedNotes);
@@ -343,7 +338,7 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
       const detectedAny = applyParsedFields(parsed);
 
       const shortReason = visionFailureReason
-        ? ` (${visionFailureReason.slice(0, 70)})`
+        ? ` (${visionFailureReason.slice(0, 140)})`
         : "";
 
       setScanStatus(

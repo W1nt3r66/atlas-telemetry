@@ -162,11 +162,14 @@ function recalculateAllFuelMileages(
   const fuelLogs = allLogs
     .filter((l) => l.type === "fuel")
     .sort((a, b) => {
+      const odoA = Number(a.odo_reading || 0);
+      const odoB = Number(b.odo_reading || 0);
+      if (odoA > 0 && odoB > 0 && odoA !== odoB) {
+        return odoA - odoB;
+      }
       const dateCmp = String(a.date || "").localeCompare(String(b.date || ""));
       if (dateCmp !== 0) return dateCmp;
-      const timeCmp = getLogSortTimestamp(a) - getLogSortTimestamp(b);
-      if (timeCmp !== 0) return timeCmp;
-      return Number(a.odo_reading || 0) - Number(b.odo_reading || 0);
+      return getLogSortTimestamp(a) - getLogSortTimestamp(b);
     });
 
   const lastFullOdoByVehicle: Record<string, number> = {

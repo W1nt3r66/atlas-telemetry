@@ -763,7 +763,6 @@ export default function DashboardPage() {
     ? logs.filter((l) => l.vehicle_id === activeVehicle.id)
     : [];
 
-  // Strictly insertion order (most recently added first), capped at last 5 entries
   const lastFiveAddedLogs = useMemo(() => {
     if (!activeVehicle) return [];
     const matching = logs.filter((l) => l.vehicle_id === activeVehicle.id);
@@ -1191,7 +1190,8 @@ export default function DashboardPage() {
                 )}
                 <span>{Math.round(liveWeather.temperatureC)}°C</span>
                 <span className="text-[var(--text-muted)]">
-                  • {Math.round(liveWeather.humidityPct)}%
+                  {"- "}
+                  {Math.round(liveWeather.humidityPct)}%
                 </span>
               </div>
             )}
