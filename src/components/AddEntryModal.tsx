@@ -186,8 +186,8 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
   const [scanning, setScanning] = useState(false);
   const [scanStatus, setScanStatus] = useState<string | null>(null);
 
-  const cameraInputRef = useRef<HTMLInputElement null |>(null);
-  const galleryInputRef = useRef<HTMLInputElement null |>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
 
   const resetAllFields = useCallback(() => {
     setEntryType("fuel");
@@ -422,7 +422,7 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
             onClick={handleDismiss}
             className="funky-btn p-2 rounded-full bg-[var(--accent-secondary)] cursor-pointer shrink-0"
           >
-            <X className="w-4 h-4"/>
+            <X className="w-4 h-4" />
           </button>
         </div>
 
@@ -445,7 +445,7 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
                   : "funky-btn bg-[var(--accent-secondary)] text-[var(--text-main)]"
               }`}
             >
-              <Icon className="w-4 h-4"/>
+              <Icon className="w-4 h-4" />
               <span>{label}</span>
             </button>
           ))}
@@ -460,9 +460,9 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
               className="funky-btn py-2.5 px-3 rounded-2xl bg-[var(--accent-secondary)] text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               {scanning ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0"/>
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
               ) : (
-                <Camera className="w-3.5 h-3.5 shrink-0"/>
+                <Camera className="w-3.5 h-3.5 shrink-0" />
               )}
               <span className="truncate">
                 {scanning ? "Scanning..." : "Take Photo"}
@@ -475,7 +475,7 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
               onClick={() => galleryInputRef.current?.click()}
               className="funky-btn py-2.5 px-3 rounded-2xl bg-[var(--accent-secondary)] text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
-              <ImageIcon className="w-3.5 h-3.5 shrink-0"/>
+              <ImageIcon className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">From Gallery</span>
             </button>
           </div>
@@ -653,7 +653,7 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
                         Other
                       </option>
                     </select>
-                    <ChevronDown className="w-4 h-4 text-[var(--text-muted)] pointer-events-none absolute right-3 top-1/2 -translate-y-1/2"/>
+                    <ChevronDown className="w-4 h-4 text-[var(--text-muted)] pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
                   </div>
                 </div>
               )}
@@ -721,7 +721,7 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
                 style={{ width: "30%" }}
                 className="funky-btn py-3 rounded-full bg-[var(--accent-secondary)] font-extrabold text-sm flex items-center justify-center gap-1 cursor-pointer shrink-0"
               >
-                <X className="w-3.5 h-3.5 shrink-0"/>
+                <X className="w-3.5 h-3.5 shrink-0" />
                 <span>Clear</span>
               </button>
             )}
