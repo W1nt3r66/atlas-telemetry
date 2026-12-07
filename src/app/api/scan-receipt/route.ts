@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { GoogleGenAI } from "@google/genai";
 
 const PROMPT_TEXT = `Extract vehicle/fuel/expense fields from this photo (either a fuel/service/expense receipt or a car/bike dashboard/odometer cluster).
 Return ONLY valid JSON with these exact keys (use null if not clearly visible):
@@ -16,6 +15,36 @@ Rules:
 - "odo_reading": total odometer reading in km as an integer (e.g. for "11022 km" -> 11022). Do NOT use clock time (like 20:21) or speedometer/RPM.
 - "date": convert DD-MM-YYYY or DD-MM-YY (like 06-12-2026) to YYYY-MM-DD (2026-12-06).
 - "notes": clean station/merchant name + product/item if available (e.g. "BP Rajarhat • SPEED"), no stray quotes or OCR noise, max 60 chars.`;
+
+async function findAvailableGeminiModel(apiKey: string): Promise<string[]> {
+  const candidates = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"];
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`,
+    );
+    if (!res.ok) return candidates;
+    const data = await res.json();
+    const models: Array<{ name?: string; supportedGenerationMethods?: string[] }> =
+      Array.isArray(data?.models) ? data.models : [];
+
+    const usable = models
+      .filter(
+        (m) =>
+          Array.isArray(m.supportedGenerationMethods) &&
+          m.supportedGenerationMethods.includes("generateContent") &&
+          typeof m.name === "string" &&
+          /gemini/i.test(m.name) &&
+          !/embedding|imagen|veo|lyria|aqa|tts|live/i.test(m.name),
+      )
+      .map((m) => String(m.name).replace(/^models\//, ""));
+
+    const preferred = usable.filter((id) => /flash/i.test(id));
+    const ordered = [...new Set([...preferred, ...usable, ...candidates])];
+    return ordered.length > 0 ? ordered : candidates;
+  } catch {
+    return candidates;
+  }
+}
 
 export async function POST(req: Request) {
   try {
@@ -47,47 +76,67 @@ export async function POST(req: Request) {
       ? imageBase64.split(",")[1]
       : imageBase64;
 
-    const ai = new GoogleGenAI({ apiKey });
-    const modelsToTry = ["gemini-2.5-flash", "gemini-2.5-flash-lite"];
-
+    const modelsToTry = await findAvailableGeminiModel(apiKey);
     let rawText = "";
-    let primaryError = "";
+    let lastError = "Vision model failed";
 
-    for (const modelName of modelsToTry) {
+    for (const modelName of modelsToTry.slice(0, 4)) {
       try {
-        const response = await ai.models.generateContent({
-          model: modelName,
-          contents: [
-            {
-              role: "user",
-              parts: [
-                {
-                  inlineData: {
-                    mimeType,
-                    data: cleanBase64,
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+          modelName,
+        )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+        const apiRes = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [
+              {
+                role: "user",
+                parts: [
+                  {
+                    inlineData: {
+                      mimeType,
+                      data: cleanBase64,
+                    },
                   },
-                },
-                { text: PROMPT_TEXT },
-              ],
+                  { text: PROMPT_TEXT },
+                ],
+              },
+            ],
+            generationConfig: {
+              responseMimeType: "application/json",
+              temperature: 0.1,
             },
-          ],
-          config: {
-            responseMimeType: "application/json",
-            temperature: 0.1,
-          },
+          }),
         });
-        rawText = response.text || "";
-        if (rawText) break;
-      } catch (err) {
-        if (!primaryError) {
-          primaryError = `${modelName}: ${err instanceof Error ? err.message : String(err)}`;
+
+        const apiJson = await apiRes.json().catch(() => ({}));
+
+        if (!apiRes.ok) {
+          lastError = `${modelName} (${apiRes.status}): ${
+            apiJson?.error?.message || JSON.stringify(apiJson)
+          }`;
+          continue;
         }
+
+        const textPart =
+          apiJson?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+        if (textPart) {
+          rawText = textPart;
+          break;
+        }
+        lastError = `${modelName}: empty response`;
+      } catch (err) {
+        lastError = `${modelName}: ${
+          err instanceof Error ? err.message : String(err)
+        }`;
       }
     }
 
     if (!rawText) {
       return NextResponse.json(
-        { error: primaryError || "Vision model failed", source: "ocr_fallback" },
+        { error: lastError, source: "ocr_fallback" },
         { status: 502 },
       );
     }
