@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useCallback } from "react";
+import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { createWorker } from "tesseract.js";
 import { useApp } from "@/context/AppContext";
 import { useDashboardTheme } from "@/hooks/useDashboardTheme";
@@ -22,9 +22,29 @@ interface Props {
 }
 
 const DRAFT_STORAGE_KEY = "atlas_add_entry_draft_v1";
+const DEFAULT_EXPENSE_CATEGORIES = [
+  "Accessories",
+  "Oil Change",
+  "PUCC",
+  "Insurance",
+  "Toll / FASTag",
+  "Parking",
+  "Repair",
+  "Other",
+] as const;
 
 function getTodayDateString(): string {
   return new Date().toISOString().split("T")[0];
+}
+
+function addMonthsToDateString(dateStr: string, monthsToAdd: number): string {
+  const base = dateStr ? new Date(`${dateStr}T00:00:00`) : new Date();
+  if (Number.isNaN(base.getTime())) return getTodayDateString();
+  base.setMonth(base.getMonth() + monthsToAdd);
+  const yyyy = base.getFullYear();
+  const mm = String(base.getMonth() + 1).padStart(2, "0");
+  const dd = String(base.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
 }
 
 function clearPersistedEntryDraft() {
@@ -170,7 +190,7 @@ function sanitizePositiveNumber(raw: string): string {
 }
 
 export default function AddEntryModal({ isOpen, onClose }: Props) {
-  const { activeVehicle, logs, addLog } = useApp();
+  const { activeVehicle, logs, addLog, updateVehicle } = useApp();
   useDashboardTheme();
   const [entryType, setEntryType] = useState<
     "fuel" | "expense" | "service" | "wash"
@@ -180,7 +200,8 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
   const [fuelLiters, setFuelLiters] = useState("");
   const [isFullTank, setIsFullTank] = useState(true);
   const [odoReading, setOdoReading] = useState("");
-  const [category, setCategory] = useState("Accessories");
+  const [category, setCategory] = useState<string>(DEFAULT_EXPENSE_CATEGORIES[0]);
+  const [renewalExpiryDate, setRenewalExpiryDate] = useState<string>("");
   const [notes, setNotes] = useState("");
   const [hasPhotoOrScan, setHasPhotoOrScan] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -189,6 +210,32 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
 
+  const expenseCategories = useMemo(() => {
+    const list: string[] = [...DEFAULT_EXPENSE_CATEGORIES];
+    const seen = new Set(list.map((c) => c.toLowerCase()));
+
+    for (const log of logs) {
+      if (log.type !== "expense") continue;
+      const cat = String(log.category || "").trim();
+      if (!cat) continue;
+      const lower = cat.toLowerCase();
+      if (
+        lower === "fuel" ||
+        lower === "wash" ||
+        lower === "service" ||
+        lower === "puc"
+      ) {
+        continue;
+      }
+      if (!seen.has(lower)) {
+        seen.add(lower);
+        list.push(cat);
+      }
+    }
+
+    return list;
+  }, [logs]);
+
   const resetAllFields = useCallback(() => {
     setEntryType("fuel");
     setDate(getTodayDateString());
@@ -196,7 +243,8 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
     setFuelLiters("");
     setIsFullTank(true);
     setOdoReading("");
-    setCategory("Accessories");
+    setCategory(DEFAULT_EXPENSE_CATEGORIES[0]);
+    setRenewalExpiryDate("");
     setNotes("");
     setHasPhotoOrScan(false);
     setScanStatus(null);
@@ -212,12 +260,33 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
     }
   }, [isOpen, resetAllFields]);
 
+  const handleCategoryChange = (nextCategory: string) => {
+    setCategory(nextCategory);
+    const lower = nextCategory.toLowerCase();
+    if (lower === "pucc" || lower === "puc") {
+      setRenewalExpiryDate(addMonthsToDateString(date, 6));
+    } else if (lower === "insurance") {
+      setRenewalExpiryDate(addMonthsToDateString(date, 12));
+    } else {
+      setRenewalExpiryDate("");
+    }
+  };
+
   const handleDismiss = useCallback(() => {
     resetAllFields();
     onClose();
   }, [onClose, resetAllFields]);
 
   if (!isOpen || !activeVehicle) return null;
+
+  const isRenewalCategory =
+    entryType === "expense" &&
+    (category.toLowerCase() === "pucc" ||
+      category.toLowerCase() === "puc" ||
+      category.toLowerCase() === "insurance");
+
+  const isOilChangeCategory =
+    entryType === "expense" && category.toLowerCase() === "oil change";
 
   const hasUnsavedEntries =
     hasPhotoOrScan ||
@@ -227,7 +296,7 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
     odoReading.trim() !== "" ||
     notes.trim() !== "" ||
     entryType !== "fuel" ||
-    category !== "Accessories" ||
+    category !== DEFAULT_EXPENSE_CATEGORIES[0] ||
     !isFullTank ||
     date !== getTodayDateString();
 
@@ -362,6 +431,8 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
     const numericAmount = Math.max(0, Number(amount) || 0);
     if (numericAmount <= 0 && entryType !== "wash") return;
 
+    const resolvedOdo = odoReading ? Math.max(0, Number(odoReading)) : null;
+
     await addLog({
       vehicle_id: activeVehicle.id,
       type: entryType,
@@ -372,7 +443,7 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
         entryType === "fuel" && fuelLiters
           ? Math.max(0, Number(fuelLiters))
           : null,
-      odo_reading: odoReading ? Math.max(0, Number(odoReading)) : null,
+      odo_reading: resolvedOdo,
       is_full_tank: entryType === "fuel" ? isFullTank : undefined,
       category:
         entryType === "fuel"
@@ -385,6 +456,25 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
       notes: notes.trim(),
     });
 
+    if (entryType === "expense") {
+      const catLower = category.toLowerCase();
+      if (catLower === "oil change") {
+        updateVehicle(activeVehicle.id, {
+          last_oil_date: date,
+          last_oil_odo: resolvedOdo ?? latestOdo,
+        });
+      } else if (catLower === "pucc" || catLower === "puc") {
+        updateVehicle(activeVehicle.id, {
+          puc_expiry: renewalExpiryDate || addMonthsToDateString(date, 6),
+        });
+      } else if (catLower === "insurance") {
+        updateVehicle(activeVehicle.id, {
+          insurance_expiry:
+            renewalExpiryDate || addMonthsToDateString(date, 12),
+        });
+      }
+    }
+
     resetAllFields();
     onClose();
   };
@@ -396,7 +486,11 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
     entryType === "fuel"
       ? "Enter fuel station or grade"
       : entryType === "expense"
-        ? "Enter item or expense details"
+        ? isOilChangeCategory
+          ? "e.g., Synthetic 10W-30 oil + filter"
+          : isRenewalCategory
+            ? `e.g., ${category} renewal details`
+            : "Enter item or expense details"
         : entryType === "service"
           ? "Enter service details"
           : "Enter wash or detailing notes";
@@ -506,7 +600,17 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
                 type="date"
                 required
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
+                onChange={(e) => {
+                  const nextDate = e.target.value;
+                  setDate(nextDate);
+                  if (isRenewalCategory && nextDate) {
+                    const months =
+                      category.toLowerCase() === "insurance" ? 12 : 6;
+                    setRenewalExpiryDate(
+                      addMonthsToDateString(nextDate, months),
+                    );
+                  }
+                }}
                 className={inputClass}
               />
             </div>
@@ -613,40 +717,25 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
                       Sub-Category
                     </label>
                     <span className="text-[10px] font-extrabold text-[#025cbc] dark:text-[#3898ec]">
-                      6 options
+                      {expenseCategories.length} options
                     </span>
                   </div>
                   <div className="relative">
                     <select
                       aria-label="Sub-Category"
                       value={category}
-                      onChange={(e) => setCategory(e.target.value)}
+                      onChange={(e) => handleCategoryChange(e.target.value)}
                       className={`${inputClass} pr-9 cursor-pointer`}
                     >
-                      <option
-                        value="Accessories"
-                        className="bg-[var(--bg-main)]"
-                      >
-                        Accessories
-                      </option>
-                      <option value="Insurance" className="bg-[var(--bg-main)]">
-                        Insurance
-                      </option>
-                      <option
-                        value="Toll / FASTag"
-                        className="bg-[var(--bg-main)]"
-                      >
-                        Toll / FASTag
-                      </option>
-                      <option value="Parking" className="bg-[var(--bg-main)]">
-                        Parking
-                      </option>
-                      <option value="Repair" className="bg-[var(--bg-main)]">
-                        Repair
-                      </option>
-                      <option value="Other" className="bg-[var(--bg-main)]">
-                        Other
-                      </option>
+                      {expenseCategories.map((cat) => (
+                        <option
+                          key={cat}
+                          value={cat}
+                          className="bg-[var(--bg-main)]"
+                        >
+                          {cat}
+                        </option>
+                      ))}
                     </select>
                     <ChevronDown className="w-4 h-4 text-[var(--text-muted)] pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
                   </div>
@@ -658,12 +747,15 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
                 }
               >
                 <label className="block text-xs font-bold">
-                  Odometer (optional)
+                  {isOilChangeCategory
+                    ? "Odometer at Change"
+                    : "Odometer (optional)"}
                 </label>
                 <input
                   type="number"
                   inputMode="numeric"
                   min="0"
+                  required={isOilChangeCategory}
                   placeholder={odoPlaceholder}
                   value={odoReading}
                   onWheel={(e) => e.currentTarget.blur()}
@@ -677,6 +769,22 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
                   }`}
                 />
               </div>
+            </div>
+          )}
+
+          {isRenewalCategory && (
+            <div className="min-w-0">
+              <label className="block text-xs font-bold">
+                New {category} Valid Until (Resets Warning Light)
+              </label>
+              <input
+                type="date"
+                required
+                value={renewalExpiryDate}
+                min={date}
+                onChange={(e) => setRenewalExpiryDate(e.target.value)}
+                className={inputClass}
+              />
             </div>
           )}
 

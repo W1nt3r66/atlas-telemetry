@@ -1038,11 +1038,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     triggerEntrySavedToast("Entry saved");
 
     const isOilEntry =
-      entry.type === "service" &&
+      (entry.type === "service" || entry.type === "expense") &&
       /oil/i.test(`${entry.category} ${entry.notes || ""}`);
 
     let updatedVehicles = vehicles;
-    if (entry.type === "wash" || entry.type === "service") {
+    if (entry.type === "wash" || entry.type === "service" || isOilEntry) {
       updatedVehicles = vehicles.map((v) => {
         if (v.id !== entry.vehicle_id) return v;
         return {
@@ -1054,13 +1054,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 ...(entry.odo_reading
                   ? { last_service_odo: entry.odo_reading }
                   : {}),
-                ...(isOilEntry
-                  ? {
-                      last_oil_date: entry.date,
-                      ...(entry.odo_reading
-                        ? { last_oil_odo: entry.odo_reading }
-                        : {}),
-                    }
+              }
+            : {}),
+          ...(isOilEntry
+            ? {
+                last_oil_date: entry.date,
+                ...(entry.odo_reading
+                  ? { last_oil_odo: entry.odo_reading }
                   : {}),
               }
             : {}),

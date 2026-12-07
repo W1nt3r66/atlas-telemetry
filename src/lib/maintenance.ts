@@ -301,6 +301,13 @@ export function calculateMaintenanceStatus(
   const serviceKmLeft =
     (vehicle?.service_interval_km || 10000) - kmSinceService;
 
+  const isWashRed = washDaysLeft <= 2;
+  const isWashAmber = !isWashRed && washDaysLeft <= 7;
+
+  const isServiceRed =
+    serviceKmLeft <= 100 || serviceKmLeft <= 0 || serviceDaysLeft <= 0;
+  const isServiceAmber = !isServiceRed && serviceKmLeft <= 500;
+
   return {
     washDaysLeft,
     washInterval: intervalDays,
@@ -309,7 +316,11 @@ export function calculateMaintenanceStatus(
     washScheduleSource: source,
     serviceDaysLeft,
     serviceKmLeft,
-    isWashDue: washDaysLeft <= 2,
-    isServiceDue: serviceDaysLeft <= 15 || serviceKmLeft <= 500,
+    isWashDue: isWashRed,
+    isWashRed,
+    isWashAmber,
+    isServiceDue: isServiceRed,
+    isServiceRed,
+    isServiceAmber,
   };
 }

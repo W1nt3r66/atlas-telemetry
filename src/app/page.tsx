@@ -60,7 +60,6 @@ const VALID_LIVERIES: ClusterLiveryId[] = [
   "astonmartin",
 ];
 
-// Set to true to preview all telltale icons in their marked spots
 const PREVIEW_CLUSTER_TELLTALES = false;
 
 function ExhaustSystemIcon({ className = "" }: { className?: string }) {
@@ -264,6 +263,8 @@ function getRenewalCountdown(dateStr?: string) {
   };
 }
 
+// Engine oil: Amber <= 500 km left, Red <= 100 km left (or overdue).
+// Stays active until an oil change log is entered (updating last_oil_odo / last_oil_date).
 function getEngineOilStatus(vehicle: Vehicle, currentOdo: number) {
   const intervalMonths = Math.max(1, Number(vehicle.oil_interval_months ?? 6));
   const intervalKm = Math.max(100, Number(vehicle.oil_interval_km ?? 5000));
@@ -276,11 +277,9 @@ function getEngineOilStatus(vehicle: Vehicle, currentOdo: number) {
   const targetOdo = baseOdo + intervalKm;
   const kmLeft = Math.max(0, targetOdo - currentOdo);
   const kmOverdue = Math.max(0, currentOdo - targetOdo);
-  const isKmDue = currentOdo >= targetOdo && targetOdo > 0;
 
   let daysLeft: number | null = null;
   let dueDateFormatted: string | null = null;
-  let isTimeDue = false;
 
   if (baseDateStr) {
     const start = new Date(`${baseDateStr}T00:00:00`);
@@ -298,36 +297,20 @@ function getEngineOilStatus(vehicle: Vehicle, currentOdo: number) {
         month: "short",
         year: "numeric",
       });
-      isTimeDue = daysLeft <= 0;
     }
   }
 
-  const isDue = isTimeDue || isKmDue;
-  const isUrgent =
-    !isDue && ((daysLeft !== null && daysLeft <= 15) || kmLeft <= 500);
-  const isWarning =
-    !isDue &&
-    !isUrgent &&
-    ((daysLeft !== null && daysLeft <= 30) || kmLeft <= 1000);
-
-  const timeProgress =
-    daysLeft !== null
-      ? Math.min(1, Math.max(0, 1 - daysLeft / (intervalMonths * 30.4)))
-      : 0;
-  const kmProgress = Math.min(1, Math.max(0, 1 - kmLeft / intervalKm));
-  const timeComesFirst = daysLeft !== null && timeProgress >= kmProgress;
+  const isRed = targetOdo > 0 && kmLeft <= 100;
+  const isAmber = !isRed && targetOdo > 0 && kmLeft <= 500;
 
   let statusLabel: string;
-  if (isDue) {
-    if (isTimeDue && daysLeft !== null && daysLeft < 0) {
-      statusLabel = `Overdue ${Math.abs(daysLeft)}d`;
-    } else if (isKmDue && kmOverdue > 0) {
-      statusLabel = `Overdue ${kmOverdue.toLocaleString()} km`;
-    } else {
-      statusLabel = "Due Now";
-    }
-  } else if (timeComesFirst && daysLeft !== null) {
-    statusLabel = `${daysLeft}d left`;
+  if (isRed) {
+    statusLabel =
+      kmOverdue > 0
+        ? `Overdue ${kmOverdue.toLocaleString()} km`
+        : `${kmLeft.toLocaleString()} km left`;
+  } else if (isAmber) {
+    statusLabel = `${kmLeft.toLocaleString()} km left`;
   } else {
     statusLabel = `${kmLeft.toLocaleString()} km left`;
   }
@@ -338,18 +321,18 @@ function getEngineOilStatus(vehicle: Vehicle, currentOdo: number) {
       : dueDateFormatted || "Set date"
   } or ${kmLeft.toLocaleString()} km left`;
 
-  const tone = isDue
+  const tone = isRed
     ? ("danger" as const)
-    : isUrgent
-      ? ("urgent" as const)
-      : isWarning
-        ? ("warning" as const)
-        : ("ok" as const);
+    : isAmber
+      ? ("warning" as const)
+      : ("ok" as const);
 
   return {
     statusLabel,
     subtitle,
     tone,
+    isAmber,
+    isRed,
     intervalMonths,
     intervalKm,
     baseDateStr: baseDateStr || getLocalDateString(0),
@@ -888,48 +871,43 @@ export default function DashboardPage() {
     ? calculateMaintenanceStatus(activeVehicle, latestOdo, liveWeather)
     : null;
 
-  const serviceKmLeft = maint?.serviceKmLeft ?? null;
-  const isServiceOverdue = Boolean(maint?.isServiceDue);
-  const isServiceSoon = Boolean(
-    !isServiceOverdue && serviceKmLeft !== null && serviceKmLeft <= 500,
-  );
-
-  const washDaysLeft = maint?.washDaysLeft ?? 99;
-  const washRed = Boolean(maint && (maint.isWashDue || washDaysLeft <= 2));
+  // 1. Wash: Amber <= 7d, Red <= 2d (stays Red until wash log entered)
+  const washRed = Boolean(maint?.isWashRed || PREVIEW_CLUSTER_TELLTALES);
   const washAmber = Boolean(
-    !washRed && maint && (washDaysLeft <= 5 || PREVIEW_CLUSTER_TELLTALES),
+    !washRed && (maint?.isWashAmber || PREVIEW_CLUSTER_TELLTALES),
   );
 
-  const oilRed = Boolean(engineOilStatus?.tone === "danger");
+  // 2. Engine Oil: Amber <= 500 km, Red <= 100 km (cleared once oil change log entered)
+  const oilRed = Boolean(engineOilStatus?.isRed || PREVIEW_CLUSTER_TELLTALES);
   const oilAmber = Boolean(
-    !oilRed &&
-      engineOilStatus &&
-      (engineOilStatus.tone === "urgent" ||
-        engineOilStatus.tone === "warning" ||
-        PREVIEW_CLUSTER_TELLTALES),
+    !oilRed && (engineOilStatus?.isAmber || PREVIEW_CLUSTER_TELLTALES),
   );
 
-  const serviceRed = Boolean(maint && isServiceOverdue);
+  // 3. Service: Amber <= 500 km, Red <= 100 km (cleared once service log entered)
+  const serviceRed = Boolean(
+    maint?.isServiceRed || PREVIEW_CLUSTER_TELLTALES,
+  );
   const serviceAmber = Boolean(
-    !serviceRed &&
-      maint &&
-      (isServiceSoon ||
-        maint.serviceDaysLeft <= 15 ||
+    !serviceRed && (maint?.isServiceAmber || PREVIEW_CLUSTER_TELLTALES),
+  );
+
+  // 4. PUCC: Amber <= 15d, Red <= 5d (cleared once PUCC expiry is updated)
+  const pucDays = pucCountdown?.diffDays;
+  const pucRed = Boolean(
+    (pucCountdown && pucDays !== undefined && pucDays <= 5) ||
+      PREVIEW_CLUSTER_TELLTALES,
+  );
+  const pucAmber = Boolean(
+    !pucRed &&
+      ((pucCountdown && pucDays !== undefined && pucDays <= 15) ||
         PREVIEW_CLUSTER_TELLTALES),
   );
 
-  const pucDays = pucCountdown?.diffDays ?? 999;
-  const pucRed = Boolean(pucCountdown && pucDays <= 5);
-  const pucAmber = Boolean(
-    !pucRed && pucCountdown && (pucDays <= 15 || PREVIEW_CLUSTER_TELLTALES),
-  );
-
-  const insDays = insuranceCountdown?.diffDays ?? 999;
-  const insRed = Boolean(insuranceCountdown && insDays <= 7);
+  // Insurance telltale (only surfaces inside Amber <= 30d or Red <= 7d)
+  const insDays = insuranceCountdown?.diffDays;
+  const insRed = Boolean(insuranceCountdown && insDays !== undefined && insDays <= 7);
   const insAmber = Boolean(
-    !insRed &&
-      insuranceCountdown &&
-      (insDays <= 30 || PREVIEW_CLUSTER_TELLTALES),
+    !insRed && insuranceCountdown && insDays !== undefined && insDays <= 30,
   );
 
   const leftGaugeTelltales: TelltaleIndicator[] = useMemo(() => {
@@ -937,7 +915,7 @@ export default function DashboardPage() {
     if (washRed || washAmber) {
       list.push({
         key: "wash",
-        label: washRed ? "Wash due soon (<=2d)" : "Wash approaching (<=5d)",
+        label: washRed ? "Wash urgent (<=2d)" : "Wash due soon (<=7d)",
         severity: washRed ? "red" : "amber",
         icon: Droplets,
         angleDeg: 85,
@@ -947,7 +925,9 @@ export default function DashboardPage() {
     if (oilRed || oilAmber) {
       list.push({
         key: "oil",
-        label: oilRed ? "Engine oil due" : "Engine oil due soon",
+        label: oilRed
+          ? "Engine oil urgent (<=100 km)"
+          : "Engine oil due soon (<=500 km)",
         severity: oilRed ? "red" : "amber",
         icon: EngineOilCanIcon,
         angleDeg: -40,
@@ -961,7 +941,9 @@ export default function DashboardPage() {
     serviceRed || serviceAmber
       ? {
           key: "service",
-          label: serviceRed ? "Service due" : "Service approaching",
+          label: serviceRed
+            ? "Service urgent (<=100 km)"
+            : "Service due soon (<=500 km)",
           severity: serviceRed ? "red" : "amber",
           icon: Wrench,
           angleDeg: 0,
@@ -973,7 +955,7 @@ export default function DashboardPage() {
     if (pucRed || pucAmber) {
       list.push({
         key: "pucc",
-        label: pucRed ? "PUCC urgent (<=5d)" : "PUCC due (<=15d)",
+        label: pucRed ? "PUCC urgent (<=5d)" : "PUCC due soon (<=15d)",
         severity: pucRed ? "red" : "amber",
         icon: ExhaustSystemIcon,
         angleDeg: -85,
@@ -1563,83 +1545,10 @@ export default function DashboardPage() {
           <div className="grid grid-cols-2 gap-3">
             <div
               onClick={() => user && router.push("/logs?filter=wash")}
-              className="p-3 rounded-2xl bg-[var(--accent-secondary)] border border-[var(--border-color)] flex flex-col items-center text-center gap-2 cursor-pointer hover:brightness-105 transition-all min-w-0"
-            >
-              <div className="relative w-12 h-12 flex items-center justify-center">
-                <svg viewBox="0 0 44 44" className="w-full h-full -rotate-90">
-                  <circle
-                    cx="22"
-                    cy="22"
-                    r="18"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeOpacity="0.14"
-                    strokeWidth="4"
-                  />
-                  <circle
-                    cx="22"
-                    cy="22"
-                    r="18"
-                    fill="none"
-                    stroke={
-                      enhancedTheme
-                        ? maint?.isWashDue
-                          ? "#f59e0b"
-                          : "#0ea5e9"
-                        : "#0e84eb"
-                    }
-                    strokeWidth="4"
-                    strokeLinecap="round"
-                    strokeDasharray={ringCircumference}
-                    strokeDashoffset={washRingOffset}
-                    className="transition-all duration-700"
-                  />
-                </svg>
-                <Droplets
-                  className={`w-4 h-4 absolute ${
-                    enhancedTheme
-                      ? maint?.isWashDue
-                        ? "text-amber-500"
-                        : "text-sky-600 dark:text-sky-400"
-                      : "text-[#025cbc] dark:text-[#3898ec]"
-                  }`}
-                />
-              </div>
-
-              <div>
-                <div className="text-xs font-black leading-tight">
-                  {maint
-                    ? maint.isWashDue
-                      ? "Due!"
-                      : `${maint.washDaysLeft}d left`
-                    : "Wash"}
-                </div>
-                <div className="text-[10px] font-semibold text-[var(--text-muted)] truncate max-w-[115px]">
-                  {maint ? maint.seasonLabel : "Wash Care"}
-                </div>
-              </div>
-
-              <button
-                type="button"
-                disabled={!activeVehicle}
-                onClick={(e) => openQuickCareModal(e, "wash")}
-                className={`funky-btn w-full py-1 px-2 rounded-full text-[10px] font-extrabold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50 ${
-                  enhancedTheme
-                    ? "bg-sky-500/12 border-sky-400/35 text-sky-700 dark:text-sky-300"
-                    : "bg-white/30 dark:bg-white/10"
-                }`}
-              >
-                <CheckCircle2 className="w-2.5 h-2.5" />
-                <span>Washed</span>
-              </button>
-            </div>
-
-            <div
-              onClick={() => user && router.push("/logs?filter=service")}
               className={`p-3 rounded-2xl border flex flex-col items-center text-center gap-2 cursor-pointer hover:brightness-105 transition-all min-w-0 ${
-                isServiceOverdue
+                washRed
                   ? "bg-rose-500/12 border-rose-500/60 ring-1 ring-rose-500/30"
-                  : isServiceSoon
+                  : washAmber
                     ? "bg-amber-500/12 border-amber-500/60 ring-1 ring-amber-500/25"
                     : "bg-[var(--accent-secondary)] border-[var(--border-color)]"
               }`}
@@ -1661,9 +1570,100 @@ export default function DashboardPage() {
                     r="18"
                     fill="none"
                     stroke={
-                      isServiceOverdue
+                      washRed
                         ? "#f43f5e"
-                        : isServiceSoon
+                        : washAmber
+                          ? "#f59e0b"
+                          : enhancedTheme
+                            ? "#0ea5e9"
+                            : "#0e84eb"
+                    }
+                    strokeWidth="4"
+                    strokeLinecap="round"
+                    strokeDasharray={ringCircumference}
+                    strokeDashoffset={washRingOffset}
+                    className="transition-all duration-700"
+                  />
+                </svg>
+                <Droplets
+                  className={`w-4 h-4 absolute ${
+                    washRed
+                      ? "text-rose-500 animate-pulse"
+                      : washAmber
+                        ? "text-amber-500"
+                        : enhancedTheme
+                          ? "text-sky-600 dark:text-sky-400"
+                          : "text-[#025cbc] dark:text-[#3898ec]"
+                  }`}
+                />
+              </div>
+
+              <div>
+                <div
+                  className={`text-xs font-black leading-tight ${
+                    washRed
+                      ? "text-rose-600 dark:text-rose-300 animate-pulse"
+                      : washAmber
+                        ? "text-amber-600 dark:text-amber-300"
+                        : ""
+                  }`}
+                >
+                  {maint ? `${maint.washDaysLeft}d left` : "Wash"}
+                </div>
+                <div className="text-[10px] font-semibold text-[var(--text-muted)] truncate max-w-[115px]">
+                  {maint ? maint.seasonLabel : "Wash Care"}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={!activeVehicle}
+                onClick={(e) => openQuickCareModal(e, "wash")}
+                className={`funky-btn w-full py-1 px-2 rounded-full text-[10px] font-extrabold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50 ${
+                  washRed
+                    ? "bg-rose-500/20 border-rose-500/45 text-rose-700 dark:text-rose-200"
+                    : washAmber
+                      ? "bg-amber-500/20 border-amber-500/45 text-amber-800 dark:text-amber-200"
+                      : enhancedTheme
+                        ? "bg-sky-500/12 border-sky-400/35 text-sky-700 dark:text-sky-300"
+                        : "bg-white/30 dark:bg-white/10"
+                }`}
+              >
+                <CheckCircle2 className="w-2.5 h-2.5" />
+                <span>Washed</span>
+              </button>
+            </div>
+
+            <div
+              onClick={() => user && router.push("/logs?filter=service")}
+              className={`p-3 rounded-2xl border flex flex-col items-center text-center gap-2 cursor-pointer hover:brightness-105 transition-all min-w-0 ${
+                serviceRed
+                  ? "bg-rose-500/12 border-rose-500/60 ring-1 ring-rose-500/30"
+                  : serviceAmber
+                    ? "bg-amber-500/12 border-amber-500/60 ring-1 ring-amber-500/25"
+                    : "bg-[var(--accent-secondary)] border-[var(--border-color)]"
+              }`}
+            >
+              <div className="relative w-12 h-12 flex items-center justify-center">
+                <svg viewBox="0 0 44 44" className="w-full h-full -rotate-90">
+                  <circle
+                    cx="22"
+                    cy="22"
+                    r="18"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeOpacity="0.14"
+                    strokeWidth="4"
+                  />
+                  <circle
+                    cx="22"
+                    cy="22"
+                    r="18"
+                    fill="none"
+                    stroke={
+                      serviceRed
+                        ? "#f43f5e"
+                        : serviceAmber
                           ? "#f59e0b"
                           : enhancedTheme
                             ? "#10b981"
@@ -1678,9 +1678,9 @@ export default function DashboardPage() {
                 </svg>
                 <Wrench
                   className={`w-4 h-4 absolute ${
-                    isServiceOverdue
+                    serviceRed
                       ? "text-rose-500 animate-pulse"
-                      : isServiceSoon
+                      : serviceAmber
                         ? "text-amber-500"
                         : enhancedTheme
                           ? "text-emerald-600 dark:text-emerald-400"
@@ -1692,17 +1692,15 @@ export default function DashboardPage() {
               <div>
                 <div
                   className={`text-xs font-black tabular-nums leading-tight ${
-                    isServiceOverdue
+                    serviceRed
                       ? "text-rose-600 dark:text-rose-300 animate-pulse"
-                      : isServiceSoon
+                      : serviceAmber
                         ? "text-amber-600 dark:text-amber-300"
                         : ""
                   }`}
                 >
                   {maint
-                    ? maint.isServiceDue
-                      ? "Due Now!"
-                      : `${(maint.serviceKmLeft ?? 0).toLocaleString()} km`
+                    ? `${Math.max(0, maint.serviceKmLeft ?? 0).toLocaleString()} km`
                     : "Service"}
                 </div>
                 <div className="text-[10px] font-semibold text-[var(--text-muted)] tabular-nums truncate max-w-[125px]">
@@ -1717,9 +1715,9 @@ export default function DashboardPage() {
                 disabled={!activeVehicle}
                 onClick={(e) => openQuickCareModal(e, "service")}
                 className={`funky-btn w-full py-1 px-2 rounded-full text-[10px] font-extrabold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50 ${
-                  isServiceOverdue
+                  serviceRed
                     ? "bg-rose-500/20 border-rose-500/45 text-rose-700 dark:text-rose-200"
-                    : isServiceSoon
+                    : serviceAmber
                       ? "bg-amber-500/20 border-amber-500/45 text-amber-800 dark:text-amber-200"
                       : enhancedTheme
                         ? "bg-emerald-500/12 border-emerald-400/35 text-emerald-700 dark:text-emerald-300"
@@ -1737,9 +1735,9 @@ export default function DashboardPage() {
               type="button"
               onClick={openEngineOilModal}
               className={`w-full text-left px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-2 hover:brightness-105 transition-all cursor-pointer ${
-                engineOilStatus.tone === "danger"
+                oilRed
                   ? "bg-rose-500/12 border-rose-500/55"
-                  : engineOilStatus.tone === "urgent"
+                  : oilAmber
                     ? "bg-amber-500/12 border-amber-500/55"
                     : "bg-[var(--accent-secondary)] border-[var(--border-color)]"
               }`}
@@ -1753,13 +1751,11 @@ export default function DashboardPage() {
 
               <span
                 className={`shrink-0 px-2.5 py-1 rounded-full text-[10px] font-black border tabular-nums ${
-                  engineOilStatus.tone === "danger"
+                  oilRed
                     ? "bg-rose-500/20 text-[#b91c1c] dark:text-red-300 border-rose-500/45 animate-pulse"
-                    : engineOilStatus.tone === "urgent"
+                    : oilAmber
                       ? "bg-amber-500/25 text-[#92400e] dark:text-amber-200 border-amber-500/50"
-                      : engineOilStatus.tone === "warning"
-                        ? "bg-amber-500/15 text-[#92400e] dark:text-amber-300 border-amber-500/35"
-                        : "bg-[#15803d]/15 text-[#14532d] dark:text-emerald-300 border-[#15803d]/40"
+                      : "bg-[#15803d]/15 text-[#14532d] dark:text-emerald-300 border-[#15803d]/40"
                 }`}
               >
                 {engineOilStatus.statusLabel}
@@ -1934,23 +1930,36 @@ export default function DashboardPage() {
 
               <div className="space-y-2">
                 {renewalItems.map(({ label, info }) => {
+                  const isPuc = label === "PUC";
                   const rowHighlight = !info
                     ? "bg-[var(--accent-secondary)] border-[var(--border-color)]"
-                    : info.tone === "danger"
-                      ? "bg-rose-500/12 border-rose-500/55"
-                      : info.tone === "urgent"
-                        ? "bg-amber-500/12 border-amber-500/55"
-                        : "bg-[var(--accent-secondary)] border-[var(--border-color)]";
+                    : isPuc
+                      ? pucRed
+                        ? "bg-rose-500/12 border-rose-500/55"
+                        : pucAmber
+                          ? "bg-amber-500/12 border-amber-500/55"
+                          : "bg-[var(--accent-secondary)] border-[var(--border-color)]"
+                      : info.tone === "danger"
+                        ? "bg-rose-500/12 border-rose-500/55"
+                        : info.tone === "urgent"
+                          ? "bg-amber-500/12 border-amber-500/55"
+                          : "bg-[var(--accent-secondary)] border-[var(--border-color)]";
 
                   const badgeClass = !info
                     ? "bg-[var(--accent-secondary)] text-[var(--text-muted)] border-[var(--border-color)]"
-                    : info.tone === "danger"
-                      ? "bg-rose-500/20 text-[#b91c1c] dark:text-red-300 border-rose-500/45 animate-pulse"
-                      : info.tone === "urgent"
-                        ? "bg-amber-500/25 text-[#92400e] dark:text-amber-200 border-amber-500/50"
-                        : info.tone === "warning"
-                          ? "bg-amber-500/15 text-[#92400e] dark:text-amber-300 border-amber-500/35"
-                          : "bg-[#15803d]/15 text-[#14532d] dark:text-emerald-300 border-[#15803d]/40";
+                    : isPuc
+                      ? pucRed
+                        ? "bg-rose-500/20 text-[#b91c1c] dark:text-red-300 border-rose-500/45 animate-pulse"
+                        : pucAmber
+                          ? "bg-amber-500/25 text-[#92400e] dark:text-amber-200 border-amber-500/50"
+                          : "bg-[#15803d]/15 text-[#14532d] dark:text-emerald-300 border-[#15803d]/40"
+                      : info.tone === "danger"
+                        ? "bg-rose-500/20 text-[#b91c1c] dark:text-red-300 border-rose-500/45 animate-pulse"
+                        : info.tone === "urgent"
+                          ? "bg-amber-500/25 text-[#92400e] dark:text-amber-200 border-amber-500/50"
+                          : info.tone === "warning"
+                            ? "bg-amber-500/15 text-[#92400e] dark:text-amber-300 border-amber-500/35"
+                            : "bg-[#15803d]/15 text-[#14532d] dark:text-emerald-300 border-[#15803d]/40";
 
                   return (
                     <Link
