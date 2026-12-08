@@ -164,55 +164,61 @@ function recalculateAllFuelMileages(
     .sort((a, b) => {
       const odoA = Number(a.odo_reading || 0);
       const odoB = Number(b.odo_reading || 0);
-      if (odoA > 0 && odoB > 0 && odoA !== odoB) {
-        return odoA - odoB;
-      }
+      if (odoA !== odoB) return odoA - odoB;
       const dateCmp = String(a.date || "").localeCompare(String(b.date || ""));
       if (dateCmp !== 0) return dateCmp;
       return getLogSortTimestamp(a) - getLogSortTimestamp(b);
     });
 
-  const lastFullOdoByVehicle: Record<string, number> = {
-    ...initialOdoByVehicle,
-  };
-  const pendingPartialLitersByVehicle: Record<string, number> = {};
   const mileageById: Record<string, number | null> = {};
 
-  for (const entry of fuelLogs) {
-    const vId = entry.vehicle_id;
-    const odo = Number(entry.odo_reading || 0);
-    const liters = Number(entry.fuel_liters || 0);
+  for (let i = 0; i < fuelLogs.length; i++) {
+    const entry = fuelLogs[i];
+    const vId = String(entry.vehicle_id || "");
+    const odo = Number(entry.odo_reading ?? 0);
+    const liters = Number(entry.fuel_liters ?? 0);
     const isFull = entry.is_full_tank !== false;
 
-    if (!isFull) {
-      if (liters > 0) {
-        pendingPartialLitersByVehicle[vId] =
-          (pendingPartialLitersByVehicle[vId] || 0) + liters;
-      }
+    if (!isFull || odo <= 0 || liters <= 0) {
       mileageById[entry.id] = null;
       continue;
     }
 
-    const prevFullOdo = Number(lastFullOdoByVehicle[vId] || 0);
-    const accumulatedLiters =
-      Number(pendingPartialLitersByVehicle[vId] || 0) + liters;
+    let prevFullOdo = 0;
+    let partialLitersSum = 0;
+
+    for (let j = i - 1; j >= 0; j--) {
+      const prev = fuelLogs[j];
+      if (String(prev.vehicle_id || "") !== vId) continue;
+      const prevOdo = Number(prev.odo_reading ?? 0);
+      const prevLiters = Number(prev.fuel_liters ?? 0);
+      const prevIsFull = prev.is_full_tank !== false;
+
+      if (prevOdo <= 0 || prevOdo >= odo) continue;
+
+      if (prevIsFull) {
+        prevFullOdo = prevOdo;
+        break;
+      } else if (prevLiters > 0) {
+        partialLitersSum += prevLiters;
+      }
+    }
 
     if (
-      odo > 0 &&
-      accumulatedLiters > 0 &&
-      prevFullOdo > 0 &&
-      odo > prevFullOdo
+      prevFullOdo === 0 &&
+      initialOdoByVehicle[vId] > 0 &&
+      initialOdoByVehicle[vId] < odo
     ) {
+      prevFullOdo = initialOdoByVehicle[vId];
+    }
+
+    const totalLiters = partialLitersSum + liters;
+    if (prevFullOdo > 0 && odo > prevFullOdo && totalLiters > 0) {
       mileageById[entry.id] = Number(
-        ((odo - prevFullOdo) / accumulatedLiters).toFixed(2),
+        ((odo - prevFullOdo) / totalLiters).toFixed(2),
       );
     } else {
       mileageById[entry.id] = null;
-    }
-
-    pendingPartialLitersByVehicle[vId] = 0;
-    if (odo > 0) {
-      lastFullOdoByVehicle[vId] = odo;
     }
   }
 
@@ -221,6 +227,10 @@ function recalculateAllFuelMileages(
       l.type === "fuel"
         ? {
             ...l,
+            odo_reading:
+              Number(l.odo_reading ?? 0) > 0 ? Number(l.odo_reading) : null,
+            fuel_liters:
+              Number(l.fuel_liters ?? 0) > 0 ? Number(l.fuel_liters) : null,
             is_full_tank: l.is_full_tank !== false,
             calculated_mileage: mileageById[l.id] ?? null,
           }

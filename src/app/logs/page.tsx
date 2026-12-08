@@ -298,7 +298,6 @@ function LogsContent() {
     await updateLog(entry.id, { is_full_tank: nextFull });
   };
 
-  // Strictly date-wise order for Activity Ledger (backdated entries appear in date order)
   const vehicleLogs = useMemo(() => {
     const base = activeVehicle
       ? logs.filter((l) => l.vehicle_id === activeVehicle.id)
@@ -521,12 +520,6 @@ function LogsContent() {
 
   const mileageCoords = coords.filter((c) => c.hasMileage);
   const polylineStr = mileageCoords.map((c) => `${c.x},${c.yLine}`).join(" ");
-  const areaStr =
-    mileageCoords.length > 1
-      ? `${mileageCoords[0].x},${lineBottom + 6} ${polylineStr} ${
-          mileageCoords[mileageCoords.length - 1].x
-        },${lineBottom + 6}`
-      : "";
 
   const splitMonths = Array.from({ length: 6 }).map((_, idx) => {
     const d = new Date(
@@ -765,57 +758,18 @@ function LogsContent() {
                 className="w-full h-48 overflow-visible"
               >
                 <defs>
-                  {enhancedTheme ? (
-                    <>
-                      <linearGradient
-                        id="mileageLineGrad"
-                        x1="0%"
-                        y1="0%"
-                        x2="100%"
-                        y2="0%"
-                      >
-                        <stop offset="0%" stopColor="#0e84eb" />
-                        <stop offset="40%" stopColor="#6366f1" />
-                        <stop offset="72%" stopColor="#10b981" />
-                        <stop offset="100%" stopColor="#f59e0b" />
-                      </linearGradient>
-                      <linearGradient
-                        id="mileageAreaGrad"
-                        x1="0"
-                        y1="0"
-                        x2="0"
-                        y2="1"
-                      >
-                        <stop
-                          offset="0%"
-                          stopColor="#6366f1"
-                          stopOpacity="0.2"
-                        />
-                        <stop
-                          offset="100%"
-                          stopColor="#0e84eb"
-                          stopOpacity="0.0"
-                        />
-                      </linearGradient>
-                    </>
-                  ) : (
+                  {enhancedTheme && (
                     <linearGradient
-                      id="mileageAreaGrad"
-                      x1="0"
-                      y1="0"
-                      x2="0"
-                      y2="1"
+                      id="mileageLineGrad"
+                      x1="0%"
+                      y1="0%"
+                      x2="100%"
+                      y2="0%"
                     >
-                      <stop
-                        offset="0%"
-                        stopColor="currentColor"
-                        stopOpacity="0.16"
-                      />
-                      <stop
-                        offset="100%"
-                        stopColor="currentColor"
-                        stopOpacity="0.0"
-                      />
+                      <stop offset="0%" stopColor="#0e84eb" />
+                      <stop offset="40%" stopColor="#6366f1" />
+                      <stop offset="72%" stopColor="#10b981" />
+                      <stop offset="100%" stopColor="#f59e0b" />
                     </linearGradient>
                   )}
                 </defs>
@@ -885,10 +839,6 @@ function LogsContent() {
                     </text>
                   </g>
                 ))}
-
-                {areaStr && (
-                  <polygon points={areaStr} fill="url(#mileageAreaGrad)" />
-                )}
 
                 {mileageCoords.length > 1 && (
                   <polyline
@@ -1398,7 +1348,6 @@ function LogsContent() {
           style={{ zIndex: 70, WebkitOverflowScrolling: "touch" }}
           className="fixed inset-0 bg-white text-slate-900 overflow-y-auto overscroll-contain pt-[108px] pb-24 print:static print:inset-auto print:overflow-visible print:pt-0 print:pb-0"
         >
-          {/* Two Floating Action Buttons: Top-Left Below Nav Bar */}
           <div className="fixed top-[68px] left-4 z-[80] flex items-center gap-2 print:hidden">
             <button
               type="button"

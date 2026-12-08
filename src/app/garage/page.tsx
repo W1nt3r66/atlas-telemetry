@@ -353,12 +353,12 @@ export default function GaragePage() {
                 compact ? "w-10 h-10" : "w-12 h-12"
               } rounded-xl bg-white object-contain p-0.5 border border-black/10 shrink-0`}
             />
-            <div className="min-w-0">
-              <div className="text-[11px] font-black leading-tight truncate">
+            <div className="min-w-0 flex-1">
+              <div className="text-[11px] font-black leading-tight line-clamp-2 break-words">
                 {preset.title}
               </div>
               {!compact && (
-                <div className="text-[10px] font-semibold text-[var(--text-muted)] truncate">
+                <div className="text-[10px] font-semibold text-[var(--text-muted)] leading-tight line-clamp-2 break-words mt-0.5">
                   {preset.subtitle}
                 </div>
               )}
@@ -714,7 +714,7 @@ export default function GaragePage() {
             <Plus className="w-4 h-4" /> Add New Vehicle
           </h2>
           <span className="text-[11px] font-bold text-[var(--text-muted)]">
-            • Required fields
+- Required fields
           </span>
         </div>
 
