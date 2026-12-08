@@ -263,8 +263,6 @@ function getRenewalCountdown(dateStr?: string) {
   };
 }
 
-// Engine oil: Amber <= 500 km left, Red <= 100 km left (or overdue).
-// Stays active until an oil change log is entered (updating last_oil_odo / last_oil_date).
 function getEngineOilStatus(vehicle: Vehicle, currentOdo: number) {
   const intervalMonths = Math.max(1, Number(vehicle.oil_interval_months ?? 6));
   const intervalKm = Math.max(100, Number(vehicle.oil_interval_km ?? 5000));
@@ -303,17 +301,10 @@ function getEngineOilStatus(vehicle: Vehicle, currentOdo: number) {
   const isRed = targetOdo > 0 && kmLeft <= 100;
   const isAmber = !isRed && targetOdo > 0 && kmLeft <= 500;
 
-  let statusLabel: string;
-  if (isRed) {
-    statusLabel =
-      kmOverdue > 0
-        ? `Overdue ${kmOverdue.toLocaleString()} km`
-        : `${kmLeft.toLocaleString()} km left`;
-  } else if (isAmber) {
-    statusLabel = `${kmLeft.toLocaleString()} km left`;
-  } else {
-    statusLabel = `${kmLeft.toLocaleString()} km left`;
-  }
+  const statusLabel =
+    isRed && kmOverdue > 0
+      ? `Overdue ${kmOverdue.toLocaleString()} km`
+      : `${kmLeft.toLocaleString()} km left`;
 
   const subtitle = `${intervalMonths}m / ${intervalKm.toLocaleString()} km • ${
     daysLeft !== null
@@ -768,8 +759,8 @@ export default function DashboardPage() {
     : 0;
 
   const validMileages = fuelLogs
-    .map((l) => l.calculated_mileage)
-    .filter((m): m is number => m !== null && m !== undefined && m > 0);
+    .map((l) => Number(l.calculated_mileage))
+    .filter((m): m is number => Number.isFinite(m) && m > 0);
 
   const avgMileageNum =
     validMileages.length > 0
@@ -862,28 +853,20 @@ export default function DashboardPage() {
     ? getEngineOilStatus(activeVehicle, latestOdo)
     : null;
 
-  const hasExpiredRenewal = renewalItems.some((r) => r.info?.tone === "danger");
-  const hasUrgentRenewal = renewalItems.some(
-    (r) => r.info?.tone === "urgent" || r.info?.tone === "danger",
-  );
-
   const maint = activeVehicle
     ? calculateMaintenanceStatus(activeVehicle, latestOdo, liveWeather)
     : null;
 
-  // 1. Wash: Amber <= 7d, Red <= 2d (stays Red until wash log entered)
   const washRed = Boolean(maint?.isWashRed || PREVIEW_CLUSTER_TELLTALES);
   const washAmber = Boolean(
     !washRed && (maint?.isWashAmber || PREVIEW_CLUSTER_TELLTALES),
   );
 
-  // 2. Engine Oil: Amber <= 500 km, Red <= 100 km (cleared once oil change log entered)
   const oilRed = Boolean(engineOilStatus?.isRed || PREVIEW_CLUSTER_TELLTALES);
   const oilAmber = Boolean(
     !oilRed && (engineOilStatus?.isAmber || PREVIEW_CLUSTER_TELLTALES),
   );
 
-  // 3. Service: Amber <= 500 km, Red <= 100 km (cleared once service log entered)
   const serviceRed = Boolean(
     maint?.isServiceRed || PREVIEW_CLUSTER_TELLTALES,
   );
@@ -891,7 +874,6 @@ export default function DashboardPage() {
     !serviceRed && (maint?.isServiceAmber || PREVIEW_CLUSTER_TELLTALES),
   );
 
-  // 4. PUCC: Amber <= 15d, Red <= 5d (cleared once PUCC expiry is updated)
   const pucDays = pucCountdown?.diffDays;
   const pucRed = Boolean(
     (pucCountdown && pucDays !== undefined && pucDays <= 5) ||
@@ -903,11 +885,25 @@ export default function DashboardPage() {
         PREVIEW_CLUSTER_TELLTALES),
   );
 
-  // Insurance telltale (only surfaces inside Amber <= 30d or Red <= 7d)
   const insDays = insuranceCountdown?.diffDays;
-  const insRed = Boolean(insuranceCountdown && insDays !== undefined && insDays <= 7);
+  const insRed = Boolean(
+    insuranceCountdown && insDays !== undefined && insDays <= 7,
+  );
   const insAmber = Boolean(
     !insRed && insuranceCountdown && insDays !== undefined && insDays <= 30,
+  );
+
+  const hasExpiredRenewal = Boolean(
+    pucRed ||
+      insRed ||
+      (rcCountdown && rcCountdown.diffDays !== undefined && rcCountdown.diffDays <= 0),
+  );
+  const hasUrgentRenewal = Boolean(
+    pucRed ||
+      pucAmber ||
+      insRed ||
+      insAmber ||
+      (rcCountdown && rcCountdown.diffDays !== undefined && rcCountdown.diffDays <= 15),
   );
 
   const leftGaugeTelltales: TelltaleIndicator[] = useMemo(() => {
@@ -1079,21 +1075,22 @@ export default function DashboardPage() {
       : latestOdo;
     const parsedCost = oilCostInput ? Math.max(0, Number(oilCostInput)) : 0;
 
-    updateVehicle(activeVehicle.id, {
-      last_oil_date: todayStr,
-      last_oil_odo: parsedTodayOdo,
-    });
-
-    await addLog({
-      vehicle_id: activeVehicle.id,
-      type: "service",
-      date: todayStr,
-      created_at: new Date().toISOString(),
-      amount: parsedCost,
-      odo_reading: parsedTodayOdo || null,
-      category: "Service",
-      notes: "Engine Oil Change",
-    });
+    await addLog(
+      {
+        vehicle_id: activeVehicle.id,
+        type: "service",
+        date: todayStr,
+        created_at: new Date().toISOString(),
+        amount: parsedCost,
+        odo_reading: parsedTodayOdo || null,
+        category: "Service",
+        notes: "Engine Oil Change",
+      },
+      {
+        last_oil_date: todayStr,
+        last_oil_odo: parsedTodayOdo,
+      },
+    );
 
     setOilBusy(false);
     setIsOilModalOpen(false);
@@ -1205,7 +1202,6 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* 1. Hero Tile: Car Details / Multi-Method Sign-In */}
         {!user ? (
           <div
             style={
@@ -1400,7 +1396,6 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* 2. Dual Cluster Dials + Spent Overview Tile */}
         <div className="funky-card py-5 px-5 sm:py-6 sm:px-6 relative overflow-hidden max-w-full">
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
             <Link
@@ -1540,7 +1535,6 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* 3. Wash + Service + Engine Oil Tile */}
         <div className="funky-card p-5 space-y-3 max-w-full">
           <div className="grid grid-cols-2 gap-3">
             <div
@@ -1764,7 +1758,6 @@ export default function DashboardPage() {
           )}
         </div>
 
-        {/* 4 & 5. Running Economics Tile + Renewal Dates Tile */}
         {activeVehicle && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Link
@@ -1989,7 +1982,6 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* 6. Recent Logs Tile */}
         <div className="funky-card p-4 sm:p-5 max-w-full">
           <div className="flex items-start justify-between gap-2">
             <button

@@ -193,9 +193,9 @@ function recalculateAllFuelMileages(
       continue;
     }
 
-    const prevFullOdo = lastFullOdoByVehicle[vId] || 0;
+    const prevFullOdo = Number(lastFullOdoByVehicle[vId] || 0);
     const accumulatedLiters =
-      (pendingPartialLitersByVehicle[vId] || 0) + liters;
+      Number(pendingPartialLitersByVehicle[vId] || 0) + liters;
 
     if (
       odo > 0 &&
