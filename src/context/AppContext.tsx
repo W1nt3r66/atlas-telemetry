@@ -239,7 +239,15 @@ function extractNonFuelItemLabel(e: any, fallbackCategory: string): string {
   const validParts: string[] = [];
   const seen = new Set<string>();
 
-  const vendor = [e.workshop, e.vendor, e.store, e.platform, e.station]
+  const vendor = [
+    e.workshop,
+    e.vendor,
+    e.insurer,
+    e.provider,
+    e.store,
+    e.platform,
+    e.station,
+  ]
     .find((v) => typeof v === "string" && v.trim().length > 0)
     ?.trim();
 
@@ -255,6 +263,7 @@ function extractNonFuelItemLabel(e: any, fallbackCategory: string): string {
     e.item,
     e.product,
     e.productName,
+    e.policyNumber,
     e.title,
     e.label,
     e.notes,
@@ -368,6 +377,9 @@ function parseMotorlyGarageData(raw: any, fallbackEmail?: string) {
       catLower.includes("accessor") ||
       catLower.includes("wash") ||
       catLower.includes("insur") ||
+      catLower.includes("pucc") ||
+      catLower.includes("puc") ||
+      catLower.includes("oil") ||
       catLower.includes("toll") ||
       catLower.includes("park") ||
       catLower.includes("repair") ||
@@ -387,7 +399,7 @@ function parseMotorlyGarageData(raw: any, fallbackEmail?: string) {
       const vId = f.vehicleId || f.vehicle_id || defaultVehicleId;
       const odo = Number(f.odometer ?? f.odo_reading ?? 0) || null;
       const liters = Number(f.liters ?? f.fuel_liters ?? 0) || null;
-      const amount = Number(f.amount ?? 0);
+      const amount = Number(f.amount ?? f.cost ?? f.total ?? 0);
       const noteParts = [f.station, f.notes || f.note || f.description].filter(
         Boolean,
       );
@@ -415,8 +427,16 @@ function parseMotorlyGarageData(raw: any, fallbackEmail?: string) {
     },
   );
 
+  const legacyInsuranceItems = Array.isArray(raw?.insurance)
+    ? raw.insurance.map((ins: any) => ({
+        ...ins,
+        category: ins.category || "Insurance",
+      }))
+    : [];
+
   const rawExpenseList = [
     ...(Array.isArray(raw?.expenses) ? raw.expenses : []),
+    ...legacyInsuranceItems,
     ...misplacedExpenseItems,
   ];
 
@@ -425,19 +445,27 @@ function parseMotorlyGarageData(raw: any, fallbackEmail?: string) {
       const cat = String(e.category || e.type || "Accessories");
       const lower = cat.toLowerCase();
       let type: LogEntry["type"] = "expense";
-      if (lower.includes("service") || lower.includes("maint"))
+      if (
+        (lower.includes("service") || lower.includes("maint")) &&
+        !lower.includes("oil")
+      ) {
         type = "service";
-      else if (lower.includes("wash") || lower.includes("clean")) type = "wash";
+      } else if (lower.includes("wash") || lower.includes("clean")) {
+        type = "wash";
+      }
 
       const resolvedNotes = extractNonFuelItemLabel(e, cat);
+      const resolvedAmount = Number(
+        e.amount ?? e.cost ?? e.premium ?? e.price ?? e.total ?? 0,
+      );
 
       return {
         id: e.id || `motorly-e-${idx}`,
         vehicle_id: e.vehicleId || e.vehicle_id || defaultVehicleId,
         type,
-        date: e.date || today,
+        date: e.date || e.startDate || today,
         created_at: e.created_at || e.createdAt || null,
-        amount: Number(e.amount ?? 0),
+        amount: Number.isFinite(resolvedAmount) ? resolvedAmount : 0,
         odo_reading: Number(e.odometer ?? e.odo_reading ?? 0) || null,
         category: cat,
         notes: resolvedNotes,
@@ -488,7 +516,10 @@ interface AppContextType {
   activeVehicle: Vehicle | null;
   setActiveVehicleId: (id: string) => void;
   logs: LogEntry[];
-  addLog: (entry: Omit<LogEntry, "id">) => Promise<void>;
+  addLog: (
+    entry: Omit<LogEntry, "id">,
+    vehicleUpdates?: Partial<Vehicle>,
+  ) => Promise<void>;
   updateLog: (id: string, updates: Partial<LogEntry>) => Promise<void>;
   deleteLog: (id: string) => Promise<void>;
   addVehicle: (v: Omit<Vehicle, "id">) => Promise<Vehicle>;
@@ -1017,7 +1048,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     document.documentElement.classList.toggle("dark", next === "dark");
   };
 
-  const addLog = async (entry: Omit<LogEntry, "id">) => {
+  const addLog = async (
+    entry: Omit<LogEntry, "id">,
+    vehicleUpdates?: Partial<Vehicle>,
+  ) => {
     purgeStaleEntryDrafts();
     const nowIso = new Date().toISOString();
     const newLog: LogEntry = {
@@ -1028,21 +1062,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       id: "log-" + Date.now(),
     };
 
-    const updatedLogs = recalculateAllFuelMileages([newLog, ...logs], vehicles);
-    setLogs(updatedLogs);
-    try {
-      localStorage.setItem("atlas_logs", JSON.stringify(updatedLogs));
-    } catch {
-      // Ignore storage errors
-    }
-    triggerEntrySavedToast("Entry saved");
-
     const isOilEntry =
       (entry.type === "service" || entry.type === "expense") &&
       /oil/i.test(`${entry.category} ${entry.notes || ""}`);
 
+    const hasVehicleChange =
+      entry.type === "wash" ||
+      entry.type === "service" ||
+      isOilEntry ||
+      Boolean(vehicleUpdates && Object.keys(vehicleUpdates).length > 0);
+
     let updatedVehicles = vehicles;
-    if (entry.type === "wash" || entry.type === "service" || isOilEntry) {
+    if (hasVehicleChange) {
       updatedVehicles = vehicles.map((v) => {
         if (v.id !== entry.vehicle_id) return v;
         return {
@@ -1064,11 +1095,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   : {}),
               }
             : {}),
+          ...(vehicleUpdates || {}),
         };
       });
       setVehicles(updatedVehicles);
       localStorage.setItem("atlas_vehicles", JSON.stringify(updatedVehicles));
     }
+
+    const updatedLogs = recalculateAllFuelMileages(
+      [newLog, ...logs],
+      updatedVehicles,
+    );
+    setLogs(updatedLogs);
+    try {
+      localStorage.setItem("atlas_logs", JSON.stringify(updatedLogs));
+    } catch {
+      // Ignore storage errors
+    }
+    triggerEntrySavedToast("Entry saved");
 
     await pushToSupabase(
       user,

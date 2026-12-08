@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { createWorker } from "tesseract.js";
-import { useApp } from "@/context/AppContext";
+import { useApp, Vehicle } from "@/context/AppContext";
 import { useDashboardTheme } from "@/hooks/useDashboardTheme";
 import {
   X,
@@ -190,7 +190,7 @@ function sanitizePositiveNumber(raw: string): string {
 }
 
 export default function AddEntryModal({ isOpen, onClose }: Props) {
-  const { activeVehicle, logs, addLog, updateVehicle } = useApp();
+  const { activeVehicle, logs, addLog } = useApp();
   useDashboardTheme();
   const [entryType, setEntryType] = useState<
     "fuel" | "expense" | "service" | "wash"
@@ -203,6 +203,8 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
   const [category, setCategory] = useState<string>(DEFAULT_EXPENSE_CATEGORIES[0]);
   const [renewalExpiryDate, setRenewalExpiryDate] = useState<string>("");
   const [notes, setNotes] = useState("");
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [hasPhotoOrScan, setHasPhotoOrScan] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [scanStatus, setScanStatus] = useState<string | null>(null);
@@ -246,6 +248,8 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
     setCategory(DEFAULT_EXPENSE_CATEGORIES[0]);
     setRenewalExpiryDate("");
     setNotes("");
+    setSubmitError(null);
+    setSubmitting(false);
     setHasPhotoOrScan(false);
     setScanStatus(null);
     if (cameraInputRef.current) cameraInputRef.current.value = "";
@@ -261,6 +265,7 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
   }, [isOpen, resetAllFields]);
 
   const handleCategoryChange = (nextCategory: string) => {
+    setSubmitError(null);
     setCategory(nextCategory);
     const lower = nextCategory.toLowerCase();
     if (lower === "pucc" || lower === "puc") {
@@ -428,55 +433,73 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
+    setSubmitError(null);
+
     const numericAmount = Math.max(0, Number(amount) || 0);
-    if (numericAmount <= 0 && entryType !== "wash") return;
-
-    const resolvedOdo = odoReading ? Math.max(0, Number(odoReading)) : null;
-
-    await addLog({
-      vehicle_id: activeVehicle.id,
-      type: entryType,
-      date,
-      created_at: new Date().toISOString(),
-      amount: numericAmount,
-      fuel_liters:
-        entryType === "fuel" && fuelLiters
-          ? Math.max(0, Number(fuelLiters))
-          : null,
-      odo_reading: resolvedOdo,
-      is_full_tank: entryType === "fuel" ? isFullTank : undefined,
-      category:
-        entryType === "fuel"
-          ? "Fuel"
-          : entryType === "wash"
-            ? "Wash"
-            : entryType === "service"
-              ? "Service"
-              : category,
-      notes: notes.trim(),
-    });
-
-    if (entryType === "expense") {
-      const catLower = category.toLowerCase();
-      if (catLower === "oil change") {
-        updateVehicle(activeVehicle.id, {
-          last_oil_date: date,
-          last_oil_odo: resolvedOdo ?? latestOdo,
-        });
-      } else if (catLower === "pucc" || catLower === "puc") {
-        updateVehicle(activeVehicle.id, {
-          puc_expiry: renewalExpiryDate || addMonthsToDateString(date, 6),
-        });
-      } else if (catLower === "insurance") {
-        updateVehicle(activeVehicle.id, {
-          insurance_expiry:
-            renewalExpiryDate || addMonthsToDateString(date, 12),
-        });
-      }
+    if (numericAmount <= 0 && entryType !== "wash") {
+      setSubmitError("Please enter an amount greater than ₹0.");
+      return;
     }
 
-    resetAllFields();
-    onClose();
+    setSubmitting(true);
+    try {
+      const resolvedOdo = odoReading ? Math.max(0, Number(odoReading)) : null;
+
+      let vehicleUpdates: Partial<Vehicle> | undefined;
+      if (entryType === "expense") {
+        const catLower = category.toLowerCase();
+        if (catLower === "oil change") {
+          vehicleUpdates = {
+            last_oil_date: date,
+            last_oil_odo: resolvedOdo ?? latestOdo,
+          };
+        } else if (catLower === "pucc" || catLower === "puc") {
+          vehicleUpdates = {
+            puc_expiry: renewalExpiryDate || addMonthsToDateString(date, 6),
+          };
+        } else if (catLower === "insurance") {
+          vehicleUpdates = {
+            insurance_expiry:
+              renewalExpiryDate || addMonthsToDateString(date, 12),
+          };
+        }
+      }
+
+      await addLog(
+        {
+          vehicle_id: activeVehicle.id,
+          type: entryType,
+          date,
+          created_at: new Date().toISOString(),
+          amount: numericAmount,
+          fuel_liters:
+            entryType === "fuel" && fuelLiters
+              ? Math.max(0, Number(fuelLiters))
+              : null,
+          odo_reading: resolvedOdo,
+          is_full_tank: entryType === "fuel" ? isFullTank : undefined,
+          category:
+            entryType === "fuel"
+              ? "Fuel"
+              : entryType === "wash"
+                ? "Wash"
+                : entryType === "service"
+                  ? "Service"
+                  : category,
+          notes: notes.trim(),
+        },
+        vehicleUpdates,
+      );
+
+      resetAllFields();
+      onClose();
+    } catch (err) {
+      setSubmitting(false);
+      setSubmitError(
+        err instanceof Error ? err.message : "Could not save entry.",
+      );
+    }
   };
 
   const inputClass =
@@ -525,9 +548,10 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
             <button
               key={id}
               type="button"
-              onClick={() =>
-                setEntryType(id as "fuel" | "expense" | "service" | "wash")
-              }
+              onClick={() => {
+                setSubmitError(null);
+                setEntryType(id as "fuel" | "expense" | "service" | "wash");
+              }}
               className={`py-2.5 px-1.5 rounded-2xl flex flex-col items-center justify-center gap-1 text-xs font-extrabold cursor-pointer ${
                 entryType === id
                   ? "funky-btn-primary"
@@ -625,9 +649,10 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
                 placeholder="Amount in INR"
                 value={amount}
                 onWheel={(e) => e.currentTarget.blur()}
-                onChange={(e) =>
-                  setAmount(sanitizePositiveNumber(e.target.value))
-                }
+                onChange={(e) => {
+                  setSubmitError(null);
+                  setAmount(sanitizePositiveNumber(e.target.value));
+                }}
                 className={inputClass}
               />
             </div>
@@ -808,13 +833,18 @@ export default function AddEntryModal({ isOpen, onClose }: Props) {
             />
           </div>
 
+          {submitError && (
+            <p className="text-xs font-bold text-red-500">{submitError}</p>
+          )}
+
           <div className="mt-2 flex items-center gap-2">
             <button
               type="submit"
+              disabled={submitting}
               style={{ width: hasUnsavedEntries ? "70%" : "100%" }}
-              className="funky-btn-primary py-3 rounded-full font-black text-sm cursor-pointer transition-all"
+              className="funky-btn-primary py-3 rounded-full font-black text-sm cursor-pointer transition-all disabled:opacity-50"
             >
-              Save Entry
+              {submitting ? "Saving..." : "Save Entry"}
             </button>
 
             {hasUnsavedEntries && (
