@@ -150,6 +150,28 @@ function cleanVehicleManufacturer(
   return deduped.join(" ");
 }
 
+function syncVehicleWashDates(
+  vehiclesList: Vehicle[],
+  allLogs: LogEntry[],
+): Vehicle[] {
+  const latestWashByVehicle: Record<string, string> = {};
+  for (const log of allLogs) {
+    if (log.type !== "wash" || !log.vehicle_id || !log.date) continue;
+    const current = latestWashByVehicle[log.vehicle_id];
+    if (!current || String(log.date).localeCompare(current) > 0) {
+      latestWashByVehicle[log.vehicle_id] = String(log.date);
+    }
+  }
+
+  return vehiclesList.map((v) => {
+    const fromLog = latestWashByVehicle[v.id];
+    return {
+      ...v,
+      last_wash_date: fromLog || v.last_wash_date || "",
+    };
+  });
+}
+
 function recalculateAllFuelMileages(
   allLogs: LogEntry[],
   vehicles: Vehicle[],
@@ -359,7 +381,7 @@ function parseMotorlyGarageData(raw: any, fallbackEmail?: string) {
       service_interval_days: Number(v.service_interval_days ?? 365),
       last_service_odo: lastServiceOdo,
       last_service_date: lastServiceDate,
-      last_wash_date: v.last_wash_date || today,
+      last_wash_date: v.last_wash_date || "",
       oil_interval_months: Number(v.oil_interval_months ?? 6),
       oil_interval_km: Number(v.oil_interval_km ?? 5000),
       last_oil_date: v.last_oil_date || lastServiceDate,
@@ -487,6 +509,7 @@ function parseMotorlyGarageData(raw: any, fallbackEmail?: string) {
     [...mappedFuelLogs, ...mappedExpenseLogs],
     mappedVehicles,
   );
+  const syncedVehicles = syncVehicleWashDates(mappedVehicles, allLogs);
 
   const rawOwner = raw?.owner || {};
   const mappedOwner: OwnerProfile = {
@@ -497,7 +520,12 @@ function parseMotorlyGarageData(raw: any, fallbackEmail?: string) {
     city: rawOwner.city || "",
   };
 
-  return { mappedVehicles, allLogs, mappedOwner, activeId: defaultVehicleId };
+  return {
+    mappedVehicles: syncedVehicles,
+    allLogs,
+    mappedOwner,
+    activeId: defaultVehicleId,
+  };
 }
 
 interface AppContextType {
@@ -820,16 +848,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const cachedOwner = JSON.parse(
         localStorage.getItem("atlas_owner") || "null",
       );
+      const normalizedLogs = Array.isArray(cachedLogs)
+        ? recalculateAllFuelMileages(cachedLogs, cachedVehicles)
+        : [];
       if (Array.isArray(cachedVehicles) && cachedVehicles.length > 0) {
-        const hydratedVehicles = cachedVehicles.map((v) => ({
-          ...v,
-          avatar: normalizeAvatarKey(v.avatar, v.id),
-        }));
+        const hydratedVehicles = syncVehicleWashDates(
+          cachedVehicles.map((v) => ({
+            ...v,
+            avatar: normalizeAvatarKey(v.avatar, v.id),
+          })),
+          normalizedLogs,
+        );
         setVehicles(hydratedVehicles);
         setActiveVehicleId(hydratedVehicles[0].id);
       }
-      if (Array.isArray(cachedLogs) && cachedLogs.length > 0) {
-        setLogs(recalculateAllFuelMileages(cachedLogs, cachedVehicles));
+      if (normalizedLogs.length > 0) {
+        setLogs(normalizedLogs);
       }
       if (cachedOwner) {
         setOwner(cachedOwner);
@@ -1076,15 +1110,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       (entry.type === "service" || entry.type === "expense") &&
       /oil/i.test(`${entry.category} ${entry.notes || ""}`);
 
-    const hasVehicleChange =
-      entry.type === "wash" ||
-      entry.type === "service" ||
-      isOilEntry ||
-      Boolean(vehicleUpdates && Object.keys(vehicleUpdates).length > 0);
+    const updatedLogs = recalculateAllFuelMileages(
+      [newLog, ...logs],
+      vehicles,
+    );
 
-    let updatedVehicles = vehicles;
-    if (hasVehicleChange) {
-      updatedVehicles = vehicles.map((v) => {
+    const updatedVehicles = syncVehicleWashDates(
+      vehicles.map((v) => {
         if (v.id !== entry.vehicle_id) return v;
         return {
           ...v,
@@ -1107,17 +1139,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             : {}),
           ...(vehicleUpdates || {}),
         };
-      });
-      setVehicles(updatedVehicles);
-      localStorage.setItem("atlas_vehicles", JSON.stringify(updatedVehicles));
-    }
-
-    const updatedLogs = recalculateAllFuelMileages(
-      [newLog, ...logs],
-      updatedVehicles,
+      }),
+      updatedLogs,
     );
+
+    setVehicles(updatedVehicles);
     setLogs(updatedLogs);
     try {
+      localStorage.setItem("atlas_vehicles", JSON.stringify(updatedVehicles));
       localStorage.setItem("atlas_logs", JSON.stringify(updatedLogs));
     } catch {
       // Ignore storage errors
@@ -1138,25 +1167,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       l.id === id ? { ...l, ...updates } : l,
     );
     const updatedLogs = recalculateAllFuelMileages(rawUpdated, vehicles);
+    const updatedVehicles = syncVehicleWashDates(vehicles, updatedLogs);
+    setVehicles(updatedVehicles);
     setLogs(updatedLogs);
     try {
+      localStorage.setItem("atlas_vehicles", JSON.stringify(updatedVehicles));
       localStorage.setItem("atlas_logs", JSON.stringify(updatedLogs));
     } catch {
       // Ignore storage errors
     }
-    await pushToSupabase(user, vehicles, updatedLogs, owner, rawGarageBlob);
+    await pushToSupabase(
+      user,
+      updatedVehicles,
+      updatedLogs,
+      owner,
+      rawGarageBlob,
+    );
   };
 
   const deleteLog = async (id: string) => {
     const remainingLogs = logs.filter((l) => l.id !== id);
     const updatedLogs = recalculateAllFuelMileages(remainingLogs, vehicles);
+    const updatedVehicles = syncVehicleWashDates(vehicles, updatedLogs);
+    setVehicles(updatedVehicles);
     setLogs(updatedLogs);
     try {
+      localStorage.setItem("atlas_vehicles", JSON.stringify(updatedVehicles));
       localStorage.setItem("atlas_logs", JSON.stringify(updatedLogs));
     } catch {
       // Ignore storage errors
     }
-    await pushToSupabase(user, vehicles, updatedLogs, owner, rawGarageBlob);
+    await pushToSupabase(
+      user,
+      updatedVehicles,
+      updatedLogs,
+      owner,
+      rawGarageBlob,
+    );
   };
 
   const addVehicle = async (v: Omit<Vehicle, "id">): Promise<Vehicle> => {
@@ -1182,20 +1229,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const updateVehicle = (id: string, updates: Partial<Vehicle>) => {
-    const updated = vehicles.map((v) => {
-      if (v.id !== id) return v;
-      const nextAvatar = updates.avatar
-        ? normalizeAvatarKey(updates.avatar, id)
-        : normalizeAvatarKey(v.avatar, id);
-      if (updates.avatar) {
-        saveVehicleAvatar(id, nextAvatar);
-      }
-      return {
-        ...v,
-        ...updates,
-        avatar: nextAvatar,
-      };
-    });
+    const updated = syncVehicleWashDates(
+      vehicles.map((v) => {
+        if (v.id !== id) return v;
+        const nextAvatar = updates.avatar
+          ? normalizeAvatarKey(updates.avatar, id)
+          : normalizeAvatarKey(v.avatar, id);
+        if (updates.avatar) {
+          saveVehicleAvatar(id, nextAvatar);
+        }
+        return {
+          ...v,
+          ...updates,
+          avatar: nextAvatar,
+        };
+      }),
+      logs,
+    );
     const recalculatedLogs = recalculateAllFuelMileages(logs, updated);
     setVehicles(updated);
     setLogs(recalculatedLogs);
