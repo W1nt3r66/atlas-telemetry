@@ -749,7 +749,19 @@ export default function DashboardPage() {
       .slice(0, 5);
   }, [logs, activeVehicle]);
 
-  const fuelLogs = vLogs.filter((l) => l.type === "fuel");
+  const fuelLogs = useMemo(
+    () =>
+      [...vLogs]
+        .filter((l) => l.type === "fuel")
+        .sort((a, b) => {
+          const odoDiff = Number(b.odo_reading || 0) - Number(a.odo_reading || 0);
+          if (odoDiff !== 0) return odoDiff;
+          const dateCmp = String(b.date || "").localeCompare(String(a.date || ""));
+          if (dateCmp !== 0) return dateCmp;
+          return getInsertionOrderRank(b) - getInsertionOrderRank(a);
+        }),
+    [vLogs],
+  );
 
   const latestOdo = activeVehicle
     ? Math.max(
