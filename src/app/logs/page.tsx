@@ -17,9 +17,20 @@ import {
   Calendar,
   ArrowLeft,
   Printer,
+  Wrench,
+  Plus,
+  Check,
 } from "lucide-react";
 
 type FilterTab = "all" | "fuel" | "expense" | "service" | "wash";
+
+interface ServiceBayNote {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+const SERVICE_BAY_NOTES_STORAGE_KEY = "atlas_service_bay_notes_v1";
 
 function formatLogDateTime(entry: LogEntry): string {
   if (entry.created_at) {
@@ -207,6 +218,10 @@ function LogsContent() {
   );
   const [visibleCount, setVisibleCount] = useState<number>(6);
 
+  const [bayNotesOpen, setBayNotesOpen] = useState(false);
+  const [bayNotes, setBayNotes] = useState<ServiceBayNote[]>([]);
+  const [newBayNoteText, setNewBayNoteText] = useState("");
+
   const [editingEntry, setEditingEntry] = useState<LogEntry | null>(null);
   const [editDate, setEditDate] = useState("");
   const [editAmount, setEditAmount] = useState("");
@@ -217,6 +232,56 @@ function LogsContent() {
   const [savingEdit, setSavingEdit] = useState(false);
 
   const isDark = theme === "dark";
+  const bayNotesStorageKeyId = activeVehicle?.id || "default-vehicle";
+
+  useEffect(() => {
+    try {
+      const rawMap = JSON.parse(
+        localStorage.getItem(SERVICE_BAY_NOTES_STORAGE_KEY) || "{}",
+      ) as Record<string, ServiceBayNote[]>;
+      const saved = rawMap[bayNotesStorageKeyId];
+      setBayNotes(Array.isArray(saved) ? saved : []);
+    } catch {
+      setBayNotes([]);
+    }
+  }, [bayNotesStorageKeyId]);
+
+  const persistBayNotes = (nextNotes: ServiceBayNote[]) => {
+    setBayNotes(nextNotes);
+    try {
+      const rawMap = JSON.parse(
+        localStorage.getItem(SERVICE_BAY_NOTES_STORAGE_KEY) || "{}",
+      ) as Record<string, ServiceBayNote[]>;
+      rawMap[bayNotesStorageKeyId] = nextNotes;
+      localStorage.setItem(
+        SERVICE_BAY_NOTES_STORAGE_KEY,
+        JSON.stringify(rawMap),
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const handleAddBayNote = (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = newBayNoteText.trim();
+    if (!text) return;
+    persistBayNotes([
+      { id: `bay-${Date.now()}`, text, done: false },
+      ...bayNotes,
+    ]);
+    setNewBayNoteText("");
+  };
+
+  const handleToggleBayNote = (id: string) => {
+    persistBayNotes(
+      bayNotes.map((n) => (n.id === id ? { ...n, done: !n.done } : n)),
+    );
+  };
+
+  const handleRemoveBayNote = (id: string) => {
+    persistBayNotes(bayNotes.filter((n) => n.id !== id));
+  };
 
   useEffect(() => {
     if (!isReportPreviewOpen) return;
@@ -1335,6 +1400,113 @@ function LogsContent() {
                       Collapse List
                     </button>
                   )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Service Bay Notes */}
+        <div className="funky-card p-4 sm:p-5 space-y-3">
+          <button
+            type="button"
+            onClick={() => setBayNotesOpen((prev) => !prev)}
+            aria-expanded={bayNotesOpen}
+            className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Wrench className="w-4 h-4 shrink-0 text-[#025cbc] dark:text-[#3898ec]" />
+              <span className="font-black text-sm truncate">
+                Service Bay Notes
+                {activeVehicle ? ` • ${activeVehicle.name}` : ""}
+              </span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-[var(--accent-secondary)] text-[var(--text-muted)] border border-[var(--border-color)] tabular-nums shrink-0">
+                {bayNotes.filter((n) => !n.done).length} open
+              </span>
+            </div>
+
+            <div className="w-7 h-7 rounded-full bg-[var(--accent-secondary)] border border-[var(--border-color)] flex items-center justify-center shrink-0">
+              <ChevronDown
+                className={`w-4 h-4 transition-transform duration-200 ${
+                  bayNotesOpen ? "rotate-180" : ""
+                }`}
+              />
+            </div>
+          </button>
+
+          {bayNotesOpen && (
+            <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2.5">
+              <form
+                onSubmit={handleAddBayNote}
+                className="flex items-center gap-2"
+              >
+                <input
+                  type="text"
+                  value={newBayNoteText}
+                  onChange={(e) => setNewBayNoteText(e.target.value)}
+                  placeholder="Note a sound, squeak, or check for service center..."
+                  className="flex-1 min-w-0 h-9 px-3 rounded-full border border-[var(--border-color)] bg-[var(--bg-input)] text-xs font-medium focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="funky-btn h-9 px-3 rounded-full bg-[var(--accent-secondary)] text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add</span>
+                </button>
+              </form>
+
+              {bayNotes.length === 0 ? (
+                <p className="text-xs text-[var(--text-muted)] py-1">
+                  No service notes yet. Jot down anything to tell the technician
+                  next visit.
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {bayNotes.map((note) => (
+                    <div
+                      key={note.id}
+                      onClick={() => handleToggleBayNote(note.id)}
+                      className={`px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-2.5 cursor-pointer transition-all ${
+                        note.done
+                          ? "bg-emerald-500/10 border-emerald-500/35 opacity-75"
+                          : "bg-[var(--accent-secondary)]/75 border-[var(--border-color)] hover:brightness-105"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <span
+                          className={`w-5 h-5 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
+                            note.done
+                              ? "bg-emerald-600 border-emerald-500 text-white"
+                              : "bg-[var(--bg-input)] border-[var(--border-color)]"
+                          }`}
+                        >
+                          {note.done && <Check className="w-3.5 h-3.5" />}
+                        </span>
+                        <span
+                          className={`text-xs font-extrabold break-words ${
+                            note.done
+                              ? "line-through text-[var(--text-muted)]"
+                              : ""
+                          }`}
+                        >
+                          {note.text}
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleRemoveBayNote(note.id);
+                        }}
+                        aria-label={`Remove note ${note.text}`}
+                        className="p-1 rounded-full text-[var(--text-muted)] hover:text-red-500 cursor-pointer shrink-0"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
